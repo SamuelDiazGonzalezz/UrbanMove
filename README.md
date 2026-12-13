@@ -1,173 +1,186 @@
 # UrbanMove 🚲🛴
 
-Sistema distribuido de movilidad urbana (bicicletas y patinetes eléctricos) para la asignatura **Computación en la Nube** del Grado en Ingeniería Informática (ULPGC).
+Sistema distribuido de movilidad urbana (bicicletas y patinetes eléctricos compartidos en Las
+Palmas de Gran Canaria) para la asignatura **Computación en la Nube** del Grado en Ingeniería
+Informática (ULPGC). Enunciado: [urbanmove.pdf](docs/04-enunciado/urbanmove.pdf).
+
+> **Estado (2026-12-13):** rama `prototipo1`. El sistema funciona de punta a punta en local
+> (13 microservicios, 5 Lambdas, EventBridge + SQS, Data Lake, 7 data marts y 3 interfaces).
+> Para aprobar falta sobre todo **documentación y evidencias**: ver [Pendiente para aprobar](#-pendiente-para-aprobar).
+
+---
 
 ## ▶️ Cómo ejecutarlo
 
-Solo necesitas **Docker Desktop** abierto (con al menos 8 GB de RAM asignados). No hace falta
+Solo hace falta **Docker Desktop** abierto (8 GB de RAM asignados como mínimo). No hay que
 instalar Java, Maven, Python ni Terraform.
-
-> **Estado (2026-11-24):** la arquitectura vigente es el **Prototipo 1** (13 microservicios +
-> 5 Lambdas); `core-fleet` queda como legado. Deuda y próximos pasos en
-> [DEUDA-Y-ROADMAP-2026-11-24.md](docs/00-gestion/DEUDA-Y-ROADMAP-2026-11-24.md) y plan de
-> plataforma completa en [TERRAFORM-FULL.md](docs/03-operacion/TERRAFORM-FULL.md).
 
 ```bash
 docker compose up -d --build
 ```
 
-La primera vez tarda varios minutos (compila los 13 servicios y descarga imágenes). Compose lo
-hace todo en orden: PostgreSQL, LocalStack y Keycloak → empaquetado de Lambdas → Terraform
-(bus de eventos, colas, Lambdas, S3) → microservicios y gateway. Está listo cuando
-`docker compose ps` muestra los servicios como `healthy`.
+La primera vez tarda varios minutos. Compose lo hace todo en orden: PostgreSQL, LocalStack y
+Keycloak → empaquetado de Lambdas → Terraform (bus de eventos, colas, Lambdas, S3) →
+microservicios y gateway. Está listo cuando `docker compose ps` muestra los servicios `healthy`.
 
-Abre **http://localhost:8080** (contraseña `urbanmove` en todas las cuentas de prueba):
+Abre **http://localhost:8080**. Contraseña `urbanmove` en todas las cuentas de prueba:
 
-| App | URL | Usuario |
-|---|---|---|
-| Usuario | http://localhost:8080/usuario/ | `ana` o `luis` (o regístrate) |
-| Operaciones | http://localhost:8080/operaciones/ | `operador` |
-| Dashboard | http://localhost:8080/dashboard/ | `gerencia` |
+| App | URL | Usuario | Para qué |
+|---|---|---|---|
+| Usuario | http://localhost:8080/usuario/ | `ana`, `luis` (o registro) | Mapa, reservar, viajar, historial, perfil, incidencias |
+| Operaciones | http://localhost:8080/operaciones/ | `operador` | Flota, mantenimiento, incidencias, recolocación, telemetría, eventos |
+| Dashboard | http://localhost:8080/dashboard/ | `gerencia` | Indicadores de flota, reservas, viajes, demanda y salud del sistema |
 
 Parar: `docker compose down` · Parar y borrar datos: `docker compose down -v`
 
-Demos guiadas (viaje, mantenimiento, recolocación, expiración, fallo parcial) y diferencias con
-el diseño en [PROTOTIPO-1.md](docs/02-desarrollo/PROTOTIPO-1.md).
+Tests (en contenedor, sin JDK local):
 
-> **Estado:** Prototipo 1 (rama `prototipo1`): 13 microservicios, EventBridge + SQS, 5 Lambdas,
-> Data Lake, 7 data marts y tres interfaces (usuario, operaciones y dashboard).
-> El MVP anterior (`core-fleet`) sigue documentado en el [manual de pruebas del MVP](docs/02-desarrollo/MANUAL-PRUEBAS-MVP.md).
+```bash
+docker run --rm -v "${PWD}:/app" -v /var/run/docker.sock:/var/run/docker.sock -w /app maven:3.9.9-eclipse-temurin-21 mvn -q test
+```
+
+Demos guiadas de los 5 flujos del enunciado (§11) en [PROTOTIPO-1.md](docs/02-desarrollo/PROTOTIPO-1.md#3-demos-guiadas).
 
 ---
 
-## 🎯 Objetivo
+## 🏗️ Qué hay construido
 
-Diseñar, implementar y desplegar una arquitectura académica que demuestre:
+```text
+Apps (usuario · operaciones · dashboard) ──► Gateway nginx ──► 13 microservicios Spring Boot
+                                                                 │ (una BD PostgreSQL por servicio)
+                                                                 │ outbox → EventBridge
+                                                                 ▼
+                              SQS por consumidor (+ DLQ) ──► servicios consumidores y 5 Lambdas
+                                                                 │
+                                            S3 Data Lake (raw / trusted) + analytics_db (7 marts)
+```
 
-- 10 microservicios atómicos con responsabilidades y datos propios.
-- 3 interfaces diferenciadas: usuario, mantenimiento/operaciones y dashboard.
-- Comunicación asíncrona por eventos.
-- 3 funciones Lambda conectadas a eventos reales.
-- Data Lake con capas raw / trusted / curated.
-- Al menos 4 data marts y dashboard operativo.
-- Generación de órdenes de recolocación a partir de la demanda.
-- Tolerancia a fallos, escalabilidad y observabilidad.
-- CI/CD reproducible con GitHub Actions.
-- Infraestructura como código.
+| Pieza | Implementación |
+|---|---|
+| Interfaces | 3 apps web en blanco y negro con vídeo de fondo (`clients/`), servidas por nginx |
+| Identidad | Keycloak (roles `USER`, `MAINTENANCE`, `ADMIN`) + servicio `identity` como fachada |
+| Microservicios | `identity`, `user-profiles`, `zones`, `inventory`, `availability`, `telemetry`, `reservations`, `rides`, `incidents`, `maintenance`, `relocation`, `history`, `analytics` |
+| Librería común | `libs/platform-common`: sobre de evento, event store + outbox, consumidor SQS idempotente, JWT, correlation id, errores RFC 7807 |
+| Eventos | EventBridge `urbanmove-bus` + 11 colas SQS con DLQ, una por consumidor |
+| Lambdas | `reservation-expiration`, `maintenance-detection`, `analytics-ingest`, `mart-builder`, `demand-relocation` |
+| Data Lake | S3: `raw/`, `trusted/` y `quarantine/`, particionado por productor, tipo y fecha |
+| Data marts | `mart_flota`, `mart_reservas`, `mart_viajes`, `mart_demanda`, `mart_mantenimiento`, `mart_operaciones`, `mart_usuarios` |
+| Decisión analítica | Déficit en `mart_demanda` → `DemandHotspotDetected` → orden de recolocación automática |
+| Infraestructura | Docker Compose + LocalStack; Terraform para EventBridge, SQS, DLQ, Lambda y S3 |
+| CI | GitHub Actions: tests Maven, empaquetado de Lambdas y `terraform fmt/validate/plan` |
+
+Flujos verificados de punta a punta: reserva → viaje → Data Lake; batería baja → orden
+automática → taller → vuelta a la calle; incidencia → orden de reparación; déficit de demanda →
+recolocación; expiración automática de reservas; caída de un servicio sin perder eventos.
+Tests: 48 en verde (13 servicios + `platform-common`).
+
+---
+
+## ☁️ ¿LocalStack o AWS?
+
+El enunciado permite LocalStack (§9: «AWS Academy, AWS real, LocalStack o un entorno local»)
+siempre que se justifique en el PDF. **Decisión actual: LocalStack + Docker Compose** para
+desarrollo y defensa, por coste cero, reproducibilidad con un solo comando y cobertura completa
+de EventBridge, SQS, DLQ, Lambda y S3. AWS Academy queda como opción si sobra tiempo; la guía
+está en [AWS-MIGRATION-GUIDE.md](docs/03-operacion/AWS-MIGRATION-GUIDE.md). Desplegar en ECS
+con ECR, o usar CloudWatch, DynamoDB y SNS, suma como ampliación (§15), pero no es necesario
+para aprobar.
+
+---
+
+## ✅ Mínimos para aprobar (§14)
+
+| Requisito | Estado |
+|---|---|
+| 3 interfaces diferenciadas | ✅ |
+| ≥ 10 microservicios atómicos con los obligatorios | ✅ 13 (Adquisiciones fusionada en `inventory`: justificar en el PDF) |
+| Historial como servicio independiente | ✅ `history` |
+| ≥ 3 Lambdas | ✅ 5 |
+| Bus, cola o tópico asíncrono | ✅ EventBridge + SQS |
+| Data Lake raw / trusted / curated | ✅ raw y trusted en S3, curated en `analytics_db` |
+| ≥ 4 data marts | ✅ 7 |
+| Recolocación a partir de la demanda | ✅ |
+| Dashboard con flota, reservas, viajes, mantenimiento, recolocación y salud | ✅ |
+| Tolerancia a fallos (≥ 4 mecanismos) | ✅ colas, DLQ, idempotencia, timeouts, reintentos, health checks, outbox |
+| Dos fallos simulados o probados **con evidencia** | ⚠️ funcionan, faltan capturas y documentarlos |
+| Justificación de escalabilidad | ⚠️ falta redactarla (2 cuellos de botella y su mitigación) |
+| Documentación: diagramas, contratos API y eventos, propiedad de datos, ≥ 2 ADRs | ⚠️ existe, pero incompleta y desactualizada (ver abajo) |
+| Pipeline con pruebas, **construcción de artefactos o imágenes** y evidencias | ⚠️ falta `docker build` / `mvn package` en el CI y su captura |
+| PDF final y defensa de todos los miembros | ❌ falta el PDF |
+
+---
+
+## 📋 Pendiente para aprobar
+
+Por orden de prioridad:
+
+1. **PDF final** (§13, §17): reparto de trabajo, arquitectura, decisiones, justificación de
+   LocalStack y de la fusión de Adquisiciones, pruebas, evidencias, problemas encontrados y
+   sección de recursos, coste y credenciales.
+2. **Documentación coherente con el código** (§4.2):
+   - 4 diagramas de secuencia: reserva, inicio de viaje, retirada por mantenimiento y recolocación.
+   - Vista de componentes de 2 servicios críticos (por ejemplo `reservations` y `rides`).
+   - Actualizar `ARCHITECTURE.md`: todavía menciona Grafana, Prometheus, Resilience4j y
+     `MaintenanceStarted`. El diagrama de estados correcto está en `PROTOTIPO-1.md`.
+   - Marcar como sustituidos los ADR 0005 (Grafana) y 0007 (event sourcing en todo).
+   - Documentar los endpoints (método, payload, códigos) y actualizar `EVENTS.md` con los
+     eventos que se publican de verdad.
+3. **Evidencias de dos fallos** (§7.1, §11.5): por ejemplo, parar `history` y ver que los
+   eventos esperan en SQS y se procesan al volver; una Lambda que falla y deja el mensaje en la DLQ.
+4. **CI:** añadir la construcción de imágenes Docker y guardar la captura del pipeline en verde.
+
+Mejoras opcionales que suben nota (§15): OpenAPI y AsyncAPI, pruebas de carga con Locust,
+Checkstyle o Spotless en el CI, tests de las Lambdas, Resilience4j, Prometheus y despliegue en AWS Academy.
+
+---
+
+## 🗂️ Estructura del repositorio
+
+```text
+clients/                 usuario/ · operaciones/ · dashboard/ · shared/ (estilo, vídeo, cliente API)
+libs/platform-common/    código común de los microservicios
+services/<servicio>/     13 microservicios (+ core-fleet, MVP anterior, fuera de Compose)
+infra/gateway/           nginx: sirve las apps y enruta /api/*
+infra/keycloak/          realm, roles y usuarios de prueba
+infra/lambdas/           5 Lambdas en Python y su script de empaquetado
+infra/terraform/         EventBridge, SQS, DLQ, Lambda, S3 (LocalStack o AWS)
+scripts/                 atajos de arranque
+docs/                    gestión, arquitectura, desarrollo, operación y enunciado
+.github/workflows/       CI
+docker-compose.yml       plataforma local completa
+```
 
 ---
 
 ## 📚 Documentación
 
-- [Índice de documentación](docs/README.md): estructura de `docs/`, orden de lectura y cómo actualizarla.
-- [Manual de pruebas del MVP](docs/02-desarrollo/MANUAL-PRUEBAS-MVP.md): cómo levantar el entorno local, usar la UI/API y verificar el flujo (reserva → viaje → SQS → Lambda → S3).
-- [Plan de acción](docs/00-gestion/ACTION-PLAN.md): qué se hace cada semana, en qué orden y qué entregable lo cierra.
-- [Flujo de trabajo en GitHub](docs/00-gestion/GITHUB-WORKFLOW.md): cuándo abrir una issue, etiquetas mínimas y comandos `gh`.
-- [Plan maestro](docs/00-gestion/PLAN.md): alcance, requisitos, arquitectura, roadmap, equipo de 3, checklist, demo y rúbrica.
-- [Reunión de arranque](docs/00-gestion/KICKOFF.md): agenda, decisiones clave, reparto, checkboxes y acta para la primera reunión del equipo.
-- [Arquitectura](docs/01-arquitectura/ARCHITECTURE.md): C4, catálogo de servicios, propiedad de datos, estados y despliegue.
-- [Roadmap de servicios](docs/01-arquitectura/SERVICE-ROADMAP.md): orden, dependencias, camino crítico, reparto semanal y recortes.
-- [Arquitectura de datos](docs/01-arquitectura/DATA-ARCHITECTURE.md): S3, PostgreSQL, DynamoDB, Parquet, eventos, inmutabilidad, dos instancias RDS y plan B.
-- [Modelo de datos](docs/01-arquitectura/DATA-MODEL.md): diagrama de relaciones, cardinalidades y grano de cada capa.
-- [Diccionario de datos](docs/01-arquitectura/DATA-DICTIONARY.md): atributos, tipos y nulabilidad de todas las tablas; documento vivo.
-- [Event sourcing](docs/01-arquitectura/EVENT-SOURCING.md): event store append-only, proyecciones, snapshots y capas RAW/TRUSTED/CURATED.
-- [Clasificación OLTP/OLAP](docs/01-arquitectura/SERVICE-CLASSIFICATION.md): qué microservicio es transaccional y cuál analítico, con diagrama.
-- [OLTP y OLAP](docs/01-arquitectura/OLTP-OLAP.md): separación de carga transaccional y analítica, flujo de datos, topología local y AWS, consistencia y rendimiento.
-- [Entorno local](docs/02-desarrollo/LOCAL-DEV.md): herramientas, versiones, instalación, arranque de Docker, TDD y checklist de incorporación.
-- [Estándares de código](docs/02-desarrollo/CODE-STANDARDS.md): nomenclatura, legibilidad, SOLID, Ley de Deméter, inmutabilidad y reglas de arquitectura hexagonal.
-- [Pruebas](docs/02-desarrollo/TESTING.md): pirámide, Testcontainers, LocalStack, idempotencia, contratos y cobertura.
-- [Contenedores](docs/02-desarrollo/CONTAINERS.md): Dockerfile multi-stage, JVM, probes, Compose y seguridad de imagen.
-- [Eventos](docs/01-arquitectura/EVENTS.md): sobre de evento, catálogo por capa, publicación append-only, idempotencia y DLQ.
-- [CI/CD](docs/03-operacion/CI-CD.md): pipelines, quality gates, evidencias y gestión de secretos.
-- [ADRs](docs/01-arquitectura/adr/): decisiones arquitectónicas iniciales.
-- [Enunciado original](docs/04-enunciado/urbanmove.pdf).
-
----
-
-## 🧭 Decisiones que el equipo debe revisar
-
-Antes de implementar nada, conviene validar estas decisiones:
-
-1. **Local-first con Docker Compose + LocalStack**, dejando AWS para una fase posterior.
-2. **PostgreSQL por microservicio** como base operacional; S3 solo para el Data Lake.
-3. **Dos instancias RDS** (operacional y analítica) como objetivo, con **plan B de una
-   sola instancia** si AWS o el crédito lo complican. Ver
-   [`docs/01-arquitectura/DATA-ARCHITECTURE.md`](docs/01-arquitectura/DATA-ARCHITECTURE.md).
-4. **Kappa + Medallón** para la capa analítica.
-5. **Keycloak en local y Cognito en AWS** para el login.
-6. **Swagger/Postman + Grafana** como interfaces iniciales, sin frontend propio.
-7. **EventBridge + SQS + DLQ** como mecanismo de mensajería.
-8. **Event sourcing inmutable**: `event_store` append-only como única verdad, proyecciones
-   con vistas `*_current` y capas RAW / TRUSTED / CURATED. Ver
-   [`docs/01-arquitectura/EVENT-SOURCING.md`](docs/01-arquitectura/EVENT-SOURCING.md).
-9. **Terraform + GitHub Actions** para infraestructura y CI/CD.
-
-Cada decisión está justificada en su ADR correspondiente dentro de [`docs/01-arquitectura/adr/`](docs/01-arquitectura/adr/).
-
----
-
-## 💻 Entorno local
-
-Antes de instalar nada, ten en cuenta el hardware:
-
-| Recurso | Mínimo | Recomendado |
-|---|---|---|
-| RAM | 8 GB | **16 GB** |
-| CPU | 4 núcleos | 6-8 núcleos |
-| Disco libre | 15 GB | 30 GB |
-
-Con 16 GB se pueden levantar la infraestructura y los 13 microservicios a la vez. Con
-8 GB hay que usar los perfiles de Docker Compose y no arrancar todo. La guía completa de
-herramientas, versiones, instalación y orden de arranque está en
-[`docs/02-desarrollo/LOCAL-DEV.md`](docs/02-desarrollo/LOCAL-DEV.md).
-
----
-
-## 🗂️ Estructura prevista (aún no creada)
-
-Cuando el equipo apruebe el plan, la Fase 0 creará esta estructura:
-
-```text
-urbanmobility/
-├── services/          # Microservicios Spring Boot independientes
-├── lambdas/           # Funciones serverless
-├── infra/             # Terraform y configuración de LocalStack
-├── contracts/         # OpenAPI, AsyncAPI y JSON Schema
-├── clients/           # Swagger/Postman y Grafana
-├── docs/              # Documentación organizada por carpetas (ver docs/README.md)
-├── scripts/           # Seed, demo y utilidades
-├── .github/workflows/ # CI/CD
-├── docker-compose.yml # Plataforma local
-└── pom.xml            # POM padre del monorepo
-```
-
----
-
-## 🚦 Estado
-
-- [x] Analizar el enunciado completo.
-- [x] Identificar los mínimos obligatorios y la rúbrica.
-- [x] Documentar la arquitectura y las decisiones iniciales.
-- [x] Reiniciar el repositorio y dejar solo la documentación.
-- [ ] Revisar y validar las decisiones con el equipo.
-- [ ] Empezar la Fase 0: plataforma local, POM padre, Keycloak, LocalStack y CI.
-
----
-
-## 👥 Equipo
-
-Proyecto de 3 personas. El reparto propuesto está en [`docs/00-gestion/PLAN.md`](docs/00-gestion/PLAN.md#20-reparto-del-equipo).
+- [PROTOTIPO-1.md](docs/02-desarrollo/PROTOTIPO-1.md): **empezar aquí**. Qué hay, servicios y eventos reales, Lambdas, estados, demos y diferencias con el diseño.
+- [Deuda y roadmap](docs/00-gestion/DEUDA-Y-ROADMAP-2026-11-24.md) y [traspaso de sesión](docs/02-desarrollo/SESSION-HANDOFF-PROTOTIPO-1.md).
+- [Arquitectura](docs/01-arquitectura/ARCHITECTURE.md), [eventos](docs/01-arquitectura/EVENTS.md), [arquitectura de datos](docs/01-arquitectura/DATA-ARCHITECTURE.md), [modelo](docs/01-arquitectura/DATA-MODEL.md) y [diccionario de datos](docs/01-arquitectura/DATA-DICTIONARY.md). Diseño original: parte está desactualizada respecto al prototipo.
+- [ADRs](docs/01-arquitectura/adr/): 13 decisiones arquitectónicas.
+- [CI/CD](docs/03-operacion/CI-CD.md), [Terraform completo](docs/03-operacion/TERRAFORM-FULL.md) y [migración a AWS](docs/03-operacion/AWS-MIGRATION-GUIDE.md).
+- [Estándares de código](docs/02-desarrollo/CODE-STANDARDS.md), [pruebas](docs/02-desarrollo/TESTING.md), [contenedores](docs/02-desarrollo/CONTAINERS.md) y [entorno local](docs/02-desarrollo/LOCAL-DEV.md).
+- [Plan maestro](docs/00-gestion/PLAN.md), [plan de acción](docs/00-gestion/ACTION-PLAN.md), [kickoff](docs/00-gestion/KICKOFF.md) y [flujo de GitHub](docs/00-gestion/GITHUB-WORKFLOW.md).
+- [Índice de toda la documentación](docs/README.md).
 
 ---
 
 ## 🔐 Seguridad
 
-- No se versionan credenciales ni secretos.
-- Cuando exista código, `.env` estará ignorado y solo se versionará `.env.example`.
-- En AWS se usarán roles IAM y OIDC para GitHub Actions.
-- Las credenciales de LocalStack serán de desarrollo (`test`/`test`).
+- `.env` está ignorado; solo se versiona `.env.example`. Compose tiene valores por defecto de
+  desarrollo para que funcione sin `.env`.
+- Las cuentas de prueba y las credenciales de LocalStack (`test`/`test`) son solo para local.
+- La API pública no expone `/internal/*` (solo lo usan las Lambdas dentro de la red de Docker),
+  y cada servicio valida el JWT de Keycloak y los roles.
+- El vídeo de fondo (`clients/shared/bg.mp4`) es de un autor externo: si el repositorio se hace
+  público, hay que sustituirlo por uno propio o con licencia libre.
 
 ---
+
+## 👥 Equipo
+
+Proyecto de 3 personas. Reparto propuesto en [PLAN.md](docs/00-gestion/PLAN.md#20-reparto-del-equipo);
+el reparto real debe constar en el PDF final (§12).
 
 ## 📄 Licencia
 

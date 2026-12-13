@@ -125,6 +125,9 @@ services:
     entrypoint: ["sh", "/infra/terraform/apply.sh"]
     environment:
       TF_VAR_aws_endpoint_url: http://localstack:4566
+      # Credenciales ficticias de LocalStack (en AWS real se usan las de la sesión, nunca en el repo).
+      TF_VAR_aws_access_key: ${AWS_ACCESS_KEY_ID:-test}
+      TF_VAR_aws_secret_key: ${AWS_SECRET_ACCESS_KEY:-test}
       TF_VAR_db_user: ${POSTGRES_USER:-urbanmove}
       TF_VAR_db_password: ${POSTGRES_PASSWORD:-urbanmove_dev}
       TF_VAR_reservation_ttl_seconds: ${RESERVATION_TTL_SECONDS:-300}

@@ -40,9 +40,10 @@ const UM = (() => {
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
     if (!res.ok) {
-      const error = new Error(data?.message || `Error ${res.status}`);
+      // RFC 7807 (ProblemDetail: detail/code) o el formato anterior (message/error).
+      const error = new Error(data?.detail || data?.message || `Error ${res.status}`);
       error.status = res.status;
-      error.code = data?.error;
+      error.code = data?.code || data?.error;
       throw error;
     }
     return data;
