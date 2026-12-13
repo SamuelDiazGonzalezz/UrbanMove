@@ -100,7 +100,7 @@ class AvailabilityServiceTest {
         service.handle(event);
 
         verify(jdbc).update(contains("INSERT INTO vehicle_state"), eq(vehicleId), eq("MOTO-01"), eq("MOTORCYCLE"),
-                eq("zone-center"), eq(28.10), eq(-15.40), eq(90));
+                eq("AVAILABLE"), eq("zone-center"), eq(28.10), eq(-15.40), eq(90));
         verify(events).append(eq("vehicle-availability"), eq(vehicleId), eq("VehicleAvailabilityChanged"), anyMap());
     }
 
@@ -230,5 +230,37 @@ class AvailabilityServiceTest {
                 .containsEntry("currentState", "AVAILABLE")
                 .containsEntry("requestedState", "AVAILABLE")
                 .containsEntry("triggerEventType", "VehicleDroppedOff");
+    }
+
+    @Test
+    @DisplayName("TelemetryReceived con batería >= 20 % saca de LOW_BATTERY al vehículo")
+    void shouldRecoverFromLowBatteryWhenTelemetryRises() {
+        String vehicleId = UUID.randomUUID().toString();
+        AvailabilityService.Vehicle low = mockVehicle(vehicleId, "PAT-01", VehicleState.LOW_BATTERY, 74);
+        AvailabilityService.Vehicle recovered = mockVehicle(vehicleId, "PAT-01", VehicleState.AVAILABLE, 74);
+        when(jdbc.query(eq("SELECT * FROM vehicle_state WHERE vehicle_id = ?::uuid"), any(RowMapper.class), eq(vehicleId)))
+                .thenReturn(List.of(low), List.of(low), List.of(recovered));
+        when(jdbc.update(contains("UPDATE vehicle_state SET state"), any(Object[].class))).thenReturn(1);
+
+        service.handle(createEnvelope("TelemetryReceived", Map.of("vehicleId", vehicleId, "batteryPct", 74)));
+
+        verify(jdbc).update(contains("UPDATE vehicle_state SET state"), eq("AVAILABLE"), any(), any(), any(), any(), any(), any(), eq(vehicleId), eq(1));
+        verify(events).append(eq("vehicle-availability"), eq(vehicleId), eq("VehicleAvailabilityChanged"), anyMap());
+    }
+
+    @Test
+    @DisplayName("RelocationOrderCompleted libera los vehículos de la orden que no se movieron")
+    void shouldReleaseVehiclesNotMovedInRelocation() {
+        String vehicleId = UUID.randomUUID().toString();
+        AvailabilityService.Vehicle locked = mockVehicle(vehicleId, "BIC-01", VehicleState.RELOCATING, 80);
+        AvailabilityService.Vehicle released = mockVehicle(vehicleId, "BIC-01", VehicleState.AVAILABLE, 80);
+        when(jdbc.query(eq("SELECT * FROM vehicle_state WHERE vehicle_id = ?::uuid"), any(RowMapper.class), eq(vehicleId)))
+                .thenReturn(List.of(locked), List.of(released));
+        when(jdbc.update(contains("UPDATE vehicle_state SET state"), any(Object[].class))).thenReturn(1);
+
+        service.handle(createEnvelope("RelocationOrderCompleted", Map.of(
+                "toZoneId", "zone-2", "vehicleIds", List.of(), "releasedVehicleIds", List.of(vehicleId))));
+
+        verify(jdbc).update(contains("UPDATE vehicle_state SET state"), eq("AVAILABLE"), any(), any(), any(), any(), any(), any(), eq(vehicleId), eq(1));
     }
 }

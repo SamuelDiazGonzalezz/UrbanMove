@@ -33,19 +33,26 @@ MARTS = [
         ORDER BY vehicle_id, occurred_at DESC) v
     GROUP BY zone_id, vehicle_type, state
     """,
-    # mart_reservas: zona / día / hora.
+    # mart_reservas: zona / día / hora / tipo de vehículo. El tipo se toma del último estado conocido
+    # de cada vehículo, porque no todos los eventos de reserva lo llevan.
     """
-    INSERT INTO mart_reservas (build_id, date_key, hour, zone_id, reserved, cancelled, expired, completed, rejected)
-    SELECT CAST(:b AS uuid), occurred_at::date, extract(hour FROM occurred_at)::smallint, coalesce(zone_id, 'desconocida'),
-           count(*) FILTER (WHERE event_type = 'VehicleReserved'),
-           count(*) FILTER (WHERE event_type = 'ReservationCancelled'),
-           count(*) FILTER (WHERE event_type = 'ReservationExpired'),
-           count(*) FILTER (WHERE event_type = 'ReservationCompleted'),
-           count(*) FILTER (WHERE event_type = 'ReservationRejected')
-    FROM fact_event
-    WHERE event_type IN ('VehicleReserved', 'ReservationCancelled', 'ReservationExpired', 'ReservationCompleted', 'ReservationRejected')
-      AND occurred_at > now() - interval '7 days'
-    GROUP BY 2, 3, 4
+    WITH vt AS (
+        SELECT DISTINCT ON (vehicle_id) vehicle_id, payload->>'vehicleType' AS vehicle_type
+        FROM fact_event
+        WHERE event_type IN ('VehicleAvailabilityChanged', 'VehiclePurchased') AND payload->>'vehicleType' IS NOT NULL
+        ORDER BY vehicle_id, occurred_at DESC)
+    INSERT INTO mart_reservas (build_id, date_key, hour, zone_id, vehicle_type, reserved, cancelled, expired, completed, rejected)
+    SELECT CAST(:b AS uuid), f.occurred_at::date, extract(hour FROM f.occurred_at)::smallint, coalesce(f.zone_id, 'desconocida'),
+           coalesce(vt.vehicle_type, 'UNKNOWN'),
+           count(*) FILTER (WHERE f.event_type = 'VehicleReserved'),
+           count(*) FILTER (WHERE f.event_type = 'ReservationCancelled'),
+           count(*) FILTER (WHERE f.event_type = 'ReservationExpired'),
+           count(*) FILTER (WHERE f.event_type = 'ReservationCompleted'),
+           count(*) FILTER (WHERE f.event_type = 'ReservationRejected')
+    FROM fact_event f LEFT JOIN vt ON vt.vehicle_id = f.vehicle_id
+    WHERE f.event_type IN ('VehicleReserved', 'ReservationCancelled', 'ReservationExpired', 'ReservationCompleted', 'ReservationRejected')
+      AND f.occurred_at > now() - interval '7 days'
+    GROUP BY 2, 3, 4, 5
     """,
     # mart_viajes: origen-destino / hora / tipo.
     """
@@ -65,7 +72,8 @@ MARTS = [
                (payload->>'targetVehicles')::int AS target
         FROM fact_event WHERE event_type = 'ZoneCreated' ORDER BY payload->>'zoneId', occurred_at DESC),
     avail AS (
-        SELECT zone_id, sum(vehicles) FILTER (WHERE state = 'AVAILABLE') AS available
+        SELECT zone_id, sum(vehicles) FILTER (WHERE state = 'AVAILABLE') AS available,
+               sum(vehicles) FILTER (WHERE state <> 'RETIRED') AS fleet
         FROM mart_flota WHERE build_id = CAST(:b AS uuid) GROUP BY zone_id),
     recent AS (
         SELECT zone_id,
@@ -77,18 +85,27 @@ MARTS = [
           AND event_type IN ('VehicleReserved', 'ReservationRejected', 'VehicleAvailabilityChanged')
         GROUP BY zone_id)
     INSERT INTO mart_demanda (build_id, zone_id, zone_name, target_vehicles, available_now, reservations_last_hour,
-                              rejections_last_hour, rides_started_last_hour, demand_last_hour, balance, status)
-    SELECT CAST(:b AS uuid), z.zone_id, z.zone_name, z.target, coalesce(a.available, 0),
-           coalesce(r.res, 0), coalesce(r.rej, 0), coalesce(r.rides, 0),
-           coalesce(r.res, 0) + coalesce(r.rej, 0) + coalesce(r.rides, 0),
-           coalesce(a.available, 0) - coalesce(z.target, 0),
+                              rejections_last_hour, rides_started_last_hour, demand_last_hour, balance, status, deficit_reason)
+    SELECT CAST(:b AS uuid), d.zone_id, d.zone_name, d.target, d.available, d.res, d.rej, d.rides, d.demand,
+           d.available - coalesce(d.target, 0),
            CASE
-               WHEN coalesce(a.available, 0) < :min_av
-                    AND coalesce(r.res, 0) + coalesce(r.rej, 0) + coalesce(r.rides, 0) > :min_ev THEN 'DEFICIT'
-               WHEN coalesce(a.available, 0) > :min_av THEN 'EXCESS'
+               WHEN d.available = 0 THEN 'DEFICIT'
+               WHEN d.available < :min_av AND d.demand > :min_ev THEN 'DEFICIT'
+               WHEN d.available > :min_av THEN 'EXCESS'
                ELSE 'OK'
+           END,
+           CASE
+               WHEN d.fleet = 0 THEN 'Sin vehículos en la zona'
+               WHEN d.available = 0 THEN 'Ningún vehículo disponible (' || d.fleet || ' en la zona, todos ocupados o fuera de servicio)'
+               WHEN d.available < :min_av AND d.demand > :min_ev
+                    THEN 'Solo ' || d.available || ' disponibles y demanda alta: ' || d.demand || ' en la última hora'
            END
-    FROM zones z LEFT JOIN avail a USING (zone_id) LEFT JOIN recent r USING (zone_id)
+    FROM (
+        SELECT z.zone_id, z.zone_name, z.target,
+               coalesce(a.available, 0) AS available, coalesce(a.fleet, 0) AS fleet,
+               coalesce(r.res, 0) AS res, coalesce(r.rej, 0) AS rej, coalesce(r.rides, 0) AS rides,
+               coalesce(r.res, 0) + coalesce(r.rej, 0) + coalesce(r.rides, 0) AS demand
+        FROM zones z LEFT JOIN avail a USING (zone_id) LEFT JOIN recent r USING (zone_id)) d
     """,
     # mart_mantenimiento: día.
     """

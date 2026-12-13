@@ -31,13 +31,12 @@ public class InventoryController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
     public InventoryService.Vehicle purchase(@RequestBody InventoryService.Purchase purchase) {
         return inventory.purchase(purchase);
     }
 
+    /** Baja definitiva: la pueden dar administración y operaciones. */
     @PostMapping("/{vehicleId}/retire")
-    @PreAuthorize("hasRole('ADMIN')")
     public Map<String, String> retire(@PathVariable String vehicleId, @RequestBody(required = false) Map<String, String> body) {
         inventory.retire(vehicleId, body == null ? "" : body.getOrDefault("reason", ""));
         return Map.of("status", "RETIRE_REQUESTED");

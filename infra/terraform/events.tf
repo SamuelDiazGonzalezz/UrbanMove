@@ -22,7 +22,8 @@ locals {
         "ZoneCreated", "VehiclePurchased", "VehicleRetired", "VehicleReserved", "ReservationCancelled",
         "ReservationExpired", "VehiclePickedUp", "VehicleDroppedOff", "TelemetryReceived", "VehicleBatteryLow",
         "VehicleWithdrawnForMaintenance", "VehicleChargingStarted", "VehicleRepairStarted",
-        "MaintenanceOrderCompleted", "VehicleReturnedToService", "RelocationOrderCompleted",
+        "MaintenanceOrderCompleted", "VehicleReturnedToService", "RelocationOrderStarted",
+        "RelocationOrderCompleted", "RelocationOrderCancelled",
       ]
       delay = 0
     }

@@ -220,7 +220,7 @@ public class ReservationService implements EventHandler {
                         """, e.text("vehicleId"), e.text("code"), e.text("vehicleType"), e.text("toState"),
                         e.text("zoneId"), e.integer("batteryPct"), e.text("reservationId"));
                 String to = e.text("toState");
-                if ("WITHDRAWN".equals(to) || "RETIRED".equals(to)) {
+                if ("WITHDRAWN".equals(to) || "RETIRED".equals(to) || "OUT_OF_SERVICE".equals(to)) {
                     activeForVehicle(e.text("vehicleId")).ifPresent(r -> end(r, "CANCELLED", "VEHICLE_WITHDRAWN"));
                 }
             }

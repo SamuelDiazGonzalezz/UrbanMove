@@ -39,9 +39,10 @@ class AnalyticsControllerTest {
     @DisplayName("dashboard debe devolver estructura con marts, servicios y DLQs")
     void shouldReturnDashboardStructure() {
         when(jdbc.queryForList(anyString())).thenReturn(List.of(Map.of()));
+        when(jdbc.queryForList(anyString(), org.mockito.ArgumentMatchers.any(Object[].class))).thenReturn(List.of(Map.of()));
 
-        Map<String, Object> result = controller.dashboard();
+        Map<String, Object> result = controller.dashboard(null);
 
-        assertThat(result).containsKeys("demand", "fleetByState", "fleetByZone", "maintenance", "tripsToday");
+        assertThat(result).containsKeys("demand", "deficits", "fleetByState", "fleetByZone", "maintenance", "tripsToday");
     }
 }

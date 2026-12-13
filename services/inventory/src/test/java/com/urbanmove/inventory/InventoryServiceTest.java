@@ -41,6 +41,7 @@ class InventoryServiceTest {
 
     @BeforeEach
     void setUp() {
+        when(restClientBuilder.clone()).thenReturn(restClientBuilder);
         when(restClientBuilder.baseUrl(anyString())).thenReturn(restClientBuilder);
         when(restClientBuilder.build()).thenReturn(restClient);
         service = new InventoryService(jdbc, events, restClientBuilder, tx);

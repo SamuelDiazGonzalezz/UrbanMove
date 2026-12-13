@@ -32,7 +32,11 @@ public class InventoryService implements ApplicationRunner {
                          Instant purchasedAt, Instant retiredAt, String retireReason) {
     }
 
-    public record Purchase(String code, String vehicleType, String model, String zoneId) {
+    /** {@code initialState}: AVAILABLE (por defecto) u OUT_OF_SERVICE ("No disponible"). */
+    public record Purchase(String code, String vehicleType, String model, String zoneId, String initialState) {
+        public Purchase(String code, String vehicleType, String model, String zoneId) {
+            this(code, vehicleType, model, zoneId, null);
+        }
     }
 
     record ZoneDto(String zoneId, String name, double latitude, double longitude) {
@@ -41,19 +45,22 @@ public class InventoryService implements ApplicationRunner {
     private final JdbcTemplate jdbc;
     private final EventStore events;
     private final RestClient zonesClient;
+    private final RestClient availabilityClient;
     private final TransactionTemplate tx;
     private final Random random = new Random(42);
 
     public InventoryService(JdbcTemplate jdbc, EventStore events, RestClient.Builder builder, TransactionTemplate tx) {
-        this(jdbc, events, builder, tx, "http://zones:8080");
+        this(jdbc, events, builder, tx, "http://zones:8080", "http://availability:8080");
     }
 
     @Autowired
     public InventoryService(JdbcTemplate jdbc, EventStore events, RestClient.Builder builder, TransactionTemplate tx,
-                            @Value("${ZONES_URL:http://zones:8080}") String zonesUrl) {
+                            @Value("${ZONES_URL:http://zones:8080}") String zonesUrl,
+                            @Value("${AVAILABILITY_URL:http://availability:8080}") String availabilityUrl) {
         this.jdbc = jdbc;
         this.events = events;
-        this.zonesClient = builder.baseUrl(zonesUrl).build();
+        this.zonesClient = builder.clone().baseUrl(zonesUrl).build();
+        this.availabilityClient = builder.clone().baseUrl(availabilityUrl).build();
         this.tx = tx;
     }
 
@@ -85,18 +92,34 @@ public class InventoryService implements ApplicationRunner {
         payload.put("latitude", jitter(zone.latitude()));
         payload.put("longitude", jitter(zone.longitude()));
         payload.put("batteryPct", purchase.vehicleType().equals("BICYCLE") ? null : 100);
+        payload.put("initialState", "OUT_OF_SERVICE".equals(purchase.initialState()) ? "OUT_OF_SERVICE" : "AVAILABLE");
         events.append("vehicle", id.toString(), "VehiclePurchased", payload);
         return list().stream().filter(v -> v.vehicleId().equals(id.toString())).findFirst().orElseThrow();
     }
 
     @Transactional
     public void retire(String vehicleId, String reason) {
+        String state = currentState(vehicleId);
+        if ("IN_USE".equals(state) || "RELOCATING".equals(state)) {
+            throw ApiException.conflict("VEHICLE_BUSY", "No se puede dar de baja: el vehículo está "
+                    + ("IN_USE".equals(state) ? "en un viaje" : "en una recolocación en curso"));
+        }
         int updated = jdbc.update("UPDATE vehicle_asset SET retired_at = now(), retire_reason = ? WHERE vehicle_id = ?::uuid AND retired_at IS NULL",
                 reason, vehicleId);
         if (updated == 0) {
             throw ApiException.conflict("NOT_RETIRABLE", "El vehículo no existe o ya está dado de baja");
         }
         events.append("vehicle", vehicleId, "VehicleRetired", Map.of("vehicleId", vehicleId, "reason", reason == null ? "" : reason));
+    }
+
+    @SuppressWarnings("unchecked")
+    private String currentState(String vehicleId) {
+        try {
+            Map<String, Object> v = availabilityClient.get().uri("/api/availability/{id}", vehicleId).retrieve().body(Map.class);
+            return v == null ? null : String.valueOf(v.get("state"));
+        } catch (Exception e) {
+            return null; // si availability no responde, availability rechazará la transición igualmente
+        }
     }
 
     private ZoneDto zone(String zoneId) {

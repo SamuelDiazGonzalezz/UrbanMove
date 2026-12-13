@@ -56,6 +56,7 @@ const UM = (() => {
     AVAILABLE: 'Disponible', RESERVED: 'Reservado', IN_USE: 'En uso', LOW_BATTERY: 'Batería baja',
     WITHDRAWN: 'Retirado', CHARGING: 'Cargando', REPAIRING: 'En reparación', READY_FOR_SERVICE: 'Listo',
     RETIRED: 'Baja', ACTIVE: 'Activa', COMPLETED: 'Completada', CANCELLED: 'Cancelada', EXPIRED: 'Expirada',
+    RELOCATING: 'En recolocación', OUT_OF_SERVICE: 'No disponible',
     OPEN: 'Abierta', IN_PROGRESS: 'En curso', CLOSED: 'Cerrada', CREATED: 'Creada', ASSIGNED: 'Asignada',
     RESOLVED: 'Resuelta', DEFICIT: 'Déficit', EXCESS: 'Exceso', OK: 'Equilibrada', UP: 'Activo', DOWN: 'Caído',
   };
@@ -78,14 +79,26 @@ const UM = (() => {
   const short = (id) => id ? String(id).slice(0, 8) : '—';
 
   // ------------------------------------------------------------------ avisos
-  let toastTimer;
-  function toast(message, kind = 'info') {
-    let el = document.querySelector('.toast');
-    if (!el) { el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); document.body.append(el); }
-    el.textContent = message;
-    el.className = `toast show ${kind === 'error' ? 'error' : ''}`;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 3600);
+  // Avisos apilados arriba a la derecha: 10 s en pantalla o hasta que se cierran con la X.
+  function toast(message, kind = 'info', title = '') {
+    let stack = document.querySelector('.toasts');
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.className = 'toasts';
+      stack.setAttribute('aria-live', 'polite');
+      document.body.append(stack);
+    }
+    const el = document.createElement('div');
+    el.className = `toast ${kind === 'error' ? 'error' : ''}`;
+    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    el.innerHTML = `${title ? `<strong>${esc(title)}</strong>` : ''}<span>${esc(message)}</span>
+      <button type="button" class="x" aria-label="Cerrar aviso">×</button>`;
+    const close = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 200); };
+    el.querySelector('.x').onclick = close;
+    stack.prepend(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    setTimeout(close, 10000);
+    while (stack.children.length > 4) stack.lastElementChild.remove();
   }
 
   async function run(action, success) {
