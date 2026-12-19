@@ -29,6 +29,26 @@ Abre **http://localhost:8080** (contraseña `urbanmove` en todas las cuentas de 
 | Operaciones | http://localhost:8080/operaciones/ | `operador` |
 | Dashboard | http://localhost:8080/dashboard/ | `gerencia` |
 
+### 📄 OpenAPI 3.0 / Swagger
+
+Todos los microservicios exponen su especificación **OpenAPI 3.0** (vía SpringDoc, configurada en `libs/platform-common`) en `/v3/api-docs` y su interfaz **Swagger UI** en `/swagger-ui.html`. Con el entorno levantado, el gateway publica cada contrato JSON en:
+
+| Servicio | OpenAPI JSON |
+|---|---|
+| `identity` | http://localhost:8080/openapi/identity/v3/api-docs |
+| `user-profiles` | http://localhost:8080/openapi/user-profiles/v3/api-docs |
+| `zones` | http://localhost:8080/openapi/zones/v3/api-docs |
+| `inventory` | http://localhost:8080/openapi/inventory/v3/api-docs |
+| `availability` | http://localhost:8080/openapi/availability/v3/api-docs |
+| `telemetry` | http://localhost:8080/openapi/telemetry/v3/api-docs |
+| `reservations` | http://localhost:8080/openapi/reservations/v3/api-docs |
+| `rides` | http://localhost:8080/openapi/rides/v3/api-docs |
+| `incidents` | http://localhost:8080/openapi/incidents/v3/api-docs |
+| `maintenance` | http://localhost:8080/openapi/maintenance/v3/api-docs |
+| `relocation` | http://localhost:8080/openapi/relocation/v3/api-docs |
+| `history` | http://localhost:8080/openapi/history/v3/api-docs |
+| `analytics` | http://localhost:8080/openapi/analytics/v3/api-docs |
+
 Parar: `docker compose down` · Parar y borrar datos: `docker compose down -v`
 
 Demos guiadas (viaje, mantenimiento, recolocación, expiración, fallo parcial) y diferencias con

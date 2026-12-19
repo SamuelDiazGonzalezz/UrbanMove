@@ -16,6 +16,7 @@
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring-boot.version>3.3.5</spring-boot.version>
+        <springdoc.version>2.6.0</springdoc.version>
         <aws-sdk.version>2.29.1</aws-sdk.version>
         <testcontainers.version>1.20.4</testcontainers.version>
     </properties>
