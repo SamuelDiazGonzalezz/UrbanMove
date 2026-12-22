@@ -37,7 +37,8 @@ public class SecurityConfig {
         http.csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> {
-                    a.requestMatchers("/actuator/**", "/internal/**", "/error").permitAll();
+                    a.requestMatchers("/actuator/**", "/internal/**", "/error",
+                            "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     if (publicPaths.length > 0) {
                         a.requestMatchers(publicPaths).permitAll();
                     }
