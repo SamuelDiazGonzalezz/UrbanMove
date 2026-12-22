@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>UrbanMove — Swagger UI (OpenAPI 3.0)</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; }
+    .topbar-link {
+      background: #0f766e;
+      color: #fff;
+      padding: 8px 16px;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .topbar-link a { color: #ccfbf1; text-decoration: none; font-weight: 600; }
+    .topbar-link a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="topbar-link">
+    <span><strong>UrbanMove</strong> · Documentación interactiva OpenAPI 3.0 (13 microservicios)</span>
+    <a href="/">← Volver al portal</a>
+  </div>
+  <div id="swagger-ui"></div>
+
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js"></script>
+  <script>
+    const services = [
+      "identity",
+      "user-profiles",
+      "zones",
+      "inventory",
+      "availability",
+      "telemetry",
+      "reservations",
+      "rides",
+      "incidents",
+      "maintenance",
+      "relocation",
+      "history",
+      "analytics"
+    ];
+
+    window.onload = () => {
+      SwaggerUIBundle({
+        urls: services.map(name => ({
+          name: name,
+          url: `/openapi/${name}/v3/api-docs`
+        })),
+        "urls.primaryName": "reservations",
+        dom_id: "#swagger-ui",
+        deepLinking: true,
+        presets: [
+          SwaggerUIBundle.presets.apis,
+          SwaggerUIStandalonePreset
+        ],
+        layout: "StandaloneLayout",
+        persistAuthorization: true
+      });
+    };
+  </script>
+</body>
+</html>

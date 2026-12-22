@@ -33,7 +33,9 @@ Abre **http://localhost:8080**. Contraseña `urbanmove` en todas las cuentas de 
 
 ### 📄 OpenAPI 3.0 / Swagger
 
-Todos los microservicios exponen su especificación **OpenAPI 3.0** (vía SpringDoc, configurada en `libs/platform-common`) en `/v3/api-docs` y su interfaz **Swagger UI** en `/swagger-ui.html`. Con el entorno levantado, el gateway publica cada contrato JSON en:
+- **Interfaz visual unificada (Swagger UI):** **http://localhost:8080/swagger/** (desplegable con los 13 microservicios, botón *Authorize* para JWT de Keycloak y *Try it out*).
+
+Todos los microservicios exponen también su especificación **OpenAPI 3.0** (vía SpringDoc, configurada en `libs/platform-common`) en JSON bruto a través del gateway:
 
 | Servicio | OpenAPI JSON |
 |---|---|
