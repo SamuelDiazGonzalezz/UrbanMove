@@ -69,9 +69,9 @@ jobs:
       - name: Terraform Plan (LocalStack Spec Check)
         working-directory: infra/terraform
         env:
-          TF_VAR_db_password: "mock_db_password"
-          TF_VAR_aws_access_key: "mock_access_key"
-          TF_VAR_aws_secret_key: "mock_secret_key"
+          TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD || 'ci-placeholder-not-a-secret' }}
+          TF_VAR_aws_access_key: ${{ secrets.TF_VAR_AWS_ACCESS_KEY || 'test' }}
+          TF_VAR_aws_secret_key: ${{ secrets.TF_VAR_AWS_SECRET_KEY || 'test' }}
         run: terraform plan -var-file=environments/local.tfvars -input=false
 
   structurizr:
