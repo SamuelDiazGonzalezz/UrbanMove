@@ -68,12 +68,16 @@ function ask(title, body, onSubmit) {
 }
 
 // -------------------------------------------------------------------- flota
+const VEHICLE_STATES = ['AVAILABLE', 'RESERVED', 'IN_USE', 'LOW_BATTERY', 'RELOCATING', 'OUT_OF_SERVICE',
+  'WITHDRAWN', 'CHARGING', 'REPAIRING', 'READY_FOR_SERVICE', 'RETIRED'];
+const RETIRABLE = ['AVAILABLE', 'LOW_BATTERY', 'RESERVED'];
+
 function flota(view) {
   view.innerHTML = `
     <div class="panel"><h2>Por zona <span id="total"></span></h2><div class="zones-strip" id="strip"></div></div>
-    <div class="panel"><h2>Vehículos</h2>
+    <div class="panel"><h2>Vehículos <button class="btn small" type="button" id="add">Añadir vehículo</button></h2>
       <div class="filters">
-        <label class="field"><span>Estado</span><select id="fs"><option value="">Todos</option>${Object.keys(UM.STATES).slice(0, 9).map((s) => `<option value="${s}">${UM.STATES[s]}</option>`).join('')}</select></label>
+        <label class="field"><span>Estado</span><select id="fs"><option value="">Todos</option>${VEHICLE_STATES.map((s) => `<option value="${s}">${UM.STATES[s]}</option>`).join('')}</select></label>
         <label class="field"><span>Zona</span><select id="fz"><option value="">Todas</option>${zoneOptions()}</select></label>
       </div>
       <div class="table-wrap"><table><thead><tr><th>Código</th><th>Tipo</th><th>Estado</th><th>Zona</th><th>Batería</th><th>Actualizado</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -84,17 +88,50 @@ function flota(view) {
     view.querySelector('#total').textContent = `${vehicles.filter((v) => v.state !== 'RETIRED').length} vehículos`;
     view.querySelector('#strip').innerHTML = summary.map((z) => `<div>
       <div class="name">${UM.esc(z.name)}</div><div class="big">${z.available}</div>
-      <div class="meta">res ${z.reserved} · uso ${z.in_use} · bat ${z.low_battery} · taller ${z.maintenance}</div></div>`).join('');
+      <div class="meta">res ${z.reserved} · uso ${z.in_use} · bat ${z.low_battery} · taller ${z.maintenance}${Number(z.relocating) ? ` · recol ${z.relocating}` : ''}${Number(z.out_of_service) ? ` · no disp ${z.out_of_service}` : ''}</div></div>`).join('');
     const fs = view.querySelector('#fs').value;
     const fz = view.querySelector('#fz').value;
     view.querySelector('#rows').innerHTML = vehicles.filter((v) => (!fs || v.state === fs) && (!fz || v.zoneId === fz)).map((v) => `<tr>
       <td class="mono">${UM.esc(v.code)}</td><td>${UM.type(v.vehicleType)}</td><td>${UM.state(v.state)}</td>
       <td>${UM.esc(zoneName(v.zoneId))}</td><td>${UM.battery(v.batteryPct)}</td><td class="muted">${UM.time(v.updatedAt)}</td>
-      <td><button class="btn small ghost" data-trace="${v.vehicleId}">Traza</button></td></tr>`).join('');
+      <td><div class="actions">
+        ${RETIRABLE.includes(v.state) ? `<button class="btn small" data-retire="${v.vehicleId}">Retirar</button>` : ''}
+        ${v.state === 'OUT_OF_SERVICE' ? `<button class="btn small" data-reactivate="${v.vehicleId}">Reactivar</button>` : ''}
+        ${!['IN_USE', 'RELOCATING', 'RETIRED'].includes(v.state) ? `<button class="btn small ghost" data-dispose="${v.vehicleId}">Dar de baja</button>` : ''}
+        <button class="btn small ghost" data-trace="${v.vehicleId}">Traza</button></div></td></tr>`).join('');
   };
   view.querySelector('#fs').onchange = render;
   view.querySelector('#fz').onchange = render;
-  view.querySelector('#rows').onclick = (e) => { if (e.target.dataset.trace) trace({ vehicleId: e.target.dataset.trace }); };
+  view.querySelector('#rows').onclick = (e) => {
+    const { trace: traceId, retire, reactivate, dispose } = e.target.dataset;
+    if (dispose) {
+      ask(`Dar de baja ${UM.esc(code(dispose))}`, `<p style="margin:0 0 12px"><b>Baja definitiva:</b> el vehículo sale de la flota y no se puede reactivar. Si solo quieres apartarlo un tiempo, usa <b>Retirar</b>.</p>
+        <label class="field"><span>Motivo</span><input name="reason" required placeholder="Siniestro total, fin de vida útil…"></label>`,
+        (data) => UM.run(() => UM.api(`/api/vehicles/${dispose}/retire`, { method: 'POST', body: { reason: data.get('reason') } }),
+          'Baja registrada: el vehículo sale de la flota').then(render));
+    }
+    if (traceId) trace({ vehicleId: traceId });
+    if (retire) {
+      ask(`Retirar ${UM.esc(code(retire))}`, `<p class="muted" style="margin:0 0 12px">Queda como <b>No disponible</b> y nadie puede reservarlo hasta que lo reactives. Si tenía una reserva, se cancela.</p>
+        <label class="field"><span>Motivo (opcional)</span><input name="reason" placeholder="Retirado para revisión"></label>`,
+        (data) => UM.run(() => UM.api(`/api/availability/${retire}/out-of-service`, { method: 'POST', body: { reason: data.get('reason') } }),
+          'Vehículo retirado: ahora está no disponible').then(render));
+    }
+    if (reactivate) {
+      UM.run(() => UM.api(`/api/availability/${reactivate}/reactivate`, { method: 'POST' }), 'Vehículo de nuevo en servicio').then(render);
+    }
+  };
+  view.querySelector('#add').onclick = () => ask('Añadir vehículo', `
+      <label class="field"><span>Tipo</span><select name="vehicleType"><option value="ELECTRIC_SCOOTER">Patinete eléctrico</option><option value="ELECTRIC_BICYCLE">Bici eléctrica</option><option value="BICYCLE">Bicicleta</option></select></label>
+      <label class="field"><span>Zona</span><select name="zoneId">${zoneOptions()}</select></label>
+      <label class="field"><span>Estado inicial</span><select name="initialState"><option value="AVAILABLE">Disponible</option><option value="OUT_OF_SERVICE">No disponible</option></select></label>`,
+    async (data) => {
+      const v = await UM.run(() => UM.api('/api/vehicles', { method: 'POST', body: Object.fromEntries(data) }));
+      if (!v) return false;
+      UM.toast(`${v.code} añadido a ${zoneName(v.homeZoneId)}. Aparece en la lista en unos segundos.`, 'info', 'Vehículo añadido');
+      setTimeout(render, 1500);
+      return true;
+    });
   return every(4000, () => render().catch((e) => UM.toast(e.message, 'error')));
 }
 
@@ -186,54 +223,94 @@ function recolocacion(view) {
       <form class="panel" id="new"><h2>Orden manual</h2>
         <div class="row"><label class="field"><span>Desde</span><select name="fromZoneId">${zoneOptions()}</select></label>
         <label class="field"><span>Hacia</span><select name="toZoneId">${zoneOptions(ctx.zones[1]?.zoneId)}</select></label></div>
-        <label class="field"><span>Vehículos</span><input name="quantity" type="number" min="1" max="10" value="1"></label>
-        <button class="btn">Crear orden</button>
+        <div class="field"><span>Vehículos a recolocar</span><div id="pick"><p class="empty">Cargando…</p></div></div>
+        <button class="btn" id="create" disabled>Crear orden</button>
       </form>
     </div>
     <div class="panel"><h2>Órdenes de recolocación</h2><div class="table-wrap"><table>
-      <thead><tr><th>Ruta</th><th class="num">Uds.</th><th>Origen</th><th>Estado</th><th>Asignada</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div></div>`;
+      <thead><tr><th>Ruta</th><th>Vehículos</th><th>Origen</th><th>Estado</th><th>Asignada</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div></div>`;
+  const form = view.querySelector('#new');
+  const idsOf = (o) => (o.vehicle_ids || '').split(',').filter(Boolean);
+  const codes = (ids) => ids.map((id) => UM.esc(code(id))).join(', ');
+  const checks = (vehicles, checkedCount) => vehicles.map((v, i) => `
+    <label class="check"><input type="checkbox" name="v" value="${v.vehicleId}" ${i < checkedCount ? 'checked' : ''}>
+    <span class="mono">${UM.esc(v.code)}</span> ${UM.type(v.vehicleType)} ${UM.battery(v.batteryPct)}</label>`).join('');
+  const candidates = (zoneId) => UM.api(`/api/relocation-orders/candidates?zoneId=${encodeURIComponent(zoneId)}`);
+
+  const loadPick = async () => {
+    const list = await candidates(form.fromZoneId.value);
+    view.querySelector('#pick').innerHTML = list.length ? checks(list, 0)
+      : '<p class="empty">No hay vehículos libres en esta zona (o ya están en otra orden).</p>';
+    sync();
+  };
+  const sync = () => {
+    const n = form.querySelectorAll('input[name=v]:checked').length;
+    const btn = view.querySelector('#create');
+    btn.disabled = n === 0;
+    btn.textContent = n ? `Crear orden con ${n} vehículo${n > 1 ? 's' : ''}` : 'Crear orden';
+  };
+  form.fromZoneId.onchange = loadPick;
+  form.onchange = (e) => { if (e.target.name === 'v') sync(); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const body = { fromZoneId: data.get('fromZoneId'), toZoneId: data.get('toZoneId'), vehicleIds: data.getAll('v') };
+    const ok = await UM.run(() => UM.api('/api/relocation-orders', { method: 'POST', body }), 'Orden creada');
+    if (ok) { loadPick(); render(); }
+  };
+
   const next = {
     CREATED: (o) => `<button class="btn small" data-a="assign" data-id="${o.order_id}">Asignarme</button><button class="btn small ghost" data-a="cancel" data-id="${o.order_id}">Cancelar</button>`,
-    ASSIGNED: (o) => `<button class="btn small" data-a="start" data-id="${o.order_id}">Iniciar</button>`,
-    IN_PROGRESS: (o) => `<button class="btn small" data-a="complete" data-id="${o.order_id}">Completar</button>`,
+    ASSIGNED: (o) => `<button class="btn small" data-a="start" data-id="${o.order_id}">Iniciar</button><button class="btn small ghost" data-a="cancel" data-id="${o.order_id}">Cancelar</button>`,
+    IN_PROGRESS: (o) => `<button class="btn small" data-a="complete" data-id="${o.order_id}">Completar</button><button class="btn small ghost" data-a="cancel" data-id="${o.order_id}">Cancelar</button>`,
   };
   let orders = [];
   const render = async () => {
-    const [list, dash] = await Promise.all([UM.api('/api/relocation-orders'), UM.api('/api/analytics/dashboard').catch(() => null)]);
+    const [list, dash, vehicles] = await Promise.all([UM.api('/api/relocation-orders'),
+      UM.api('/api/analytics/dashboard').catch(() => null), UM.api('/api/availability')]);
     orders = list;
-    view.querySelector('#rows').innerHTML = list.map((o) => `<tr>
+    ctx.vehicles = vehicles;
+    view.querySelector('#rows').innerHTML = list.map((o) => {
+      const ids = idsOf(o);
+      const moved = (o.moved_vehicle_ids || '').split(',').filter(Boolean);
+      const who = o.status === 'COMPLETED' ? (moved.length ? `movidos: ${codes(moved)}` : 'ninguno movido')
+        : ids.length ? codes(ids) : `<span class="muted">${o.quantity} por elegir</span>`;
+      return `<tr>
       <td>${UM.esc(zoneName(o.from_zone_id))} → ${UM.esc(zoneName(o.to_zone_id))}<div class="muted" style="font-size:12px">${UM.esc(o.reason || '')}</div></td>
-      <td class="num">${o.quantity}</td><td class="muted">${o.origin === 'AUTOMATIC' ? 'Automática' : 'Manual'}</td>
+      <td class="mono" style="font-size:12px">${who}</td><td class="muted">${o.origin === 'AUTOMATIC' ? 'Automática' : 'Manual'}</td>
       <td>${UM.state(o.status)}</td><td class="muted">${UM.esc(o.assignee || '—')}</td>
-      <td><div class="actions">${(next[o.status] || (() => ''))(o)}</div></td></tr>`).join('') || '<tr><td colspan="6" class="empty">No hay órdenes.</td></tr>';
+      <td><div class="actions">${(next[o.status] || (() => ''))(o)}</div></td></tr>`;
+    }).join('') || '<tr><td colspan="6" class="empty">No hay órdenes.</td></tr>';
     if (dash?.demand?.length) {
       view.querySelector('#build').textContent = dash.build ? `build ${UM.time(dash.build.built_at)}` : '';
-      view.querySelector('#demand').innerHTML = `<table><thead><tr><th>Zona</th><th class="num">Disp.</th><th class="num">Demanda 1 h</th><th>Estado</th></tr></thead><tbody>
-        ${dash.demand.map((d) => `<tr><td>${UM.esc(d.zone_name)}</td><td class="num">${d.available_now}</td><td class="num">${d.demand_last_hour}</td><td>${UM.state(d.status)}</td></tr>`).join('')}</tbody></table>`;
+      view.querySelector('#demand').innerHTML = `<ul class="list demand-list">${dash.demand.map((d) => `
+        <li><div><span class="zone">${UM.esc(d.zone_name)}</span>
+        <div class="meta mono">${d.available_now} disp. · demanda 1 h ${d.demand_last_hour}</div></div>${UM.state(d.status)}</li>`).join('')}</ul>`;
     }
   };
-  view.querySelector('#rows').onclick = (e) => {
+  view.querySelector('#rows').onclick = async (e) => {
     const { a, id } = e.target.dataset;
     if (!a) return;
+    const order = orders.find((o) => o.order_id === id);
+    const route = `${UM.esc(zoneName(order.from_zone_id))} → ${UM.esc(zoneName(order.to_zone_id))}`;
+    if (a === 'start') {
+      // Orden automática: los vehículos se eligen ahora. Al iniciar quedan bloqueados (en recolocación).
+      const list = idsOf(order).length ? ctx.vehicles.filter((v) => idsOf(order).includes(v.vehicleId)) : await candidates(order.from_zone_id);
+      ask(`Iniciar · ${route}`, list.length ? `<p class="muted" style="margin:0 0 8px">Al iniciar, estos vehículos pasan a <b>En recolocación</b> y nadie puede reservarlos.</p>${checks(list, idsOf(order).length || order.quantity)}`
+        : '<p class="empty">No hay vehículos libres en la zona de origen. Cancela la orden o espera a que se libere alguno.</p>',
+        (data) => UM.run(() => UM.api(`/api/relocation-orders/${id}/start`, { method: 'POST', body: { vehicleIds: data.getAll('v') } }), 'Orden en curso: vehículos bloqueados').then(render));
+      return;
+    }
     if (a === 'complete') {
-      const order = orders.find((o) => o.order_id === id);
-      const candidates = ctx.vehicles.filter((v) => v.zoneId === order.from_zone_id && ['AVAILABLE', 'LOW_BATTERY'].includes(v.state));
-      ask(`Completar · ${UM.esc(zoneName(order.from_zone_id))} → ${UM.esc(zoneName(order.to_zone_id))}`,
-        candidates.length ? `<p class="muted" style="margin:0 0 8px">Marca los vehículos movidos (${order.quantity} previstos).</p>` + candidates.map((v, i) => `
-          <label class="check"><input type="checkbox" name="v" value="${v.vehicleId}" ${i < order.quantity ? 'checked' : ''}><span class="mono">${UM.esc(v.code)}</span> ${UM.type(v.vehicleType)}</label>`).join('')
-          : '<p class="empty">No quedan vehículos disponibles en la zona de origen. Puedes completar la orden sin moverlos.</p>',
+      const list = ctx.vehicles.filter((v) => idsOf(order).includes(v.vehicleId));
+      ask(`Completar · ${route}`, `<p class="muted" style="margin:0 0 8px">Marca los que has movido. Los que dejes sin marcar <b>se liberan</b> y vuelven a estar disponibles en ${UM.esc(zoneName(order.from_zone_id))}.</p>${checks(list, list.length)}`,
         (data) => UM.run(() => UM.api(`/api/relocation-orders/${id}/complete`, { method: 'POST', body: { vehicleIds: data.getAll('v') } }), 'Recolocación completada').then(render));
       return;
     }
-    const labels = { assign: 'Orden asignada', start: 'Orden en curso', cancel: 'Orden cancelada' };
-    UM.run(() => UM.api(`/api/relocation-orders/${id}/${a}`, { method: 'POST', body: {} }), labels[a]).then(render);
+    const labels = { assign: 'Orden asignada', cancel: order.status === 'IN_PROGRESS' ? 'Orden cancelada: vehículos liberados' : 'Orden cancelada' };
+    UM.run(() => UM.api(`/api/relocation-orders/${id}/${a}`, { method: 'POST', body: {} }), labels[a]).then(() => { render(); loadPick(); });
   };
-  view.querySelector('#new').onsubmit = (e) => {
-    e.preventDefault();
-    const body = Object.fromEntries(new FormData(e.target));
-    body.quantity = Number(body.quantity);
-    UM.run(() => UM.api('/api/relocation-orders', { method: 'POST', body }), 'Orden creada').then(render);
-  };
+  loadPick().catch((e) => UM.toast(e.message, 'error'));
   return every(5000, () => render().catch((e) => UM.toast(e.message, 'error')));
 }
 
@@ -242,14 +319,17 @@ function telemetria(view) {
   view.innerHTML = `<div class="cols">
     <form class="panel" id="send"><h2>Simular lectura</h2>
       <label class="field"><span>Vehículo</span><select name="vehicleId">${vehicleOptions((v) => v.batteryPct != null)}</select></label>
-      <label class="field"><span>Batería <b class="mono" id="pct">50%</b></span><input type="range" name="batteryPct" min="0" max="100" value="50"></label>
-      <div class="actions"><button class="btn">Enviar lectura</button><button class="btn ghost" type="button" id="low">Enviar 12 %</button></div>
+      <label class="field"><span>Batería <b class="mono" id="pct">50%</b> <b class="low-flag" id="lowflag" hidden>Batería baja</b></span><input type="range" name="batteryPct" min="0" max="100" value="50"></label>
+      <div class="actions"><button class="btn">Enviar lectura</button></div>
       <p class="muted" style="font-size:12px;margin:16px 0 0">Por debajo del 20 % telemetry publica <span class="mono">VehicleBatteryLow</span>: availability lo pasa a batería baja y la Lambda abre una orden de carga.</p>
     </form>
     <div class="panel"><h2>Últimas lecturas <span id="who"></span></h2><div class="table-wrap"><table>
       <thead><tr><th>Hora</th><th>Batería</th></tr></thead><tbody id="rows"></tbody></table></div></div></div>`;
   const form = view.querySelector('#send');
-  form.batteryPct.oninput = () => { view.querySelector('#pct').textContent = `${form.batteryPct.value}%`; };
+  form.batteryPct.oninput = () => {
+    view.querySelector('#pct').textContent = `${form.batteryPct.value}%`;
+    view.querySelector('#lowflag').hidden = Number(form.batteryPct.value) >= 20;
+  };
   const load = async () => {
     const id = form.vehicleId.value;
     if (!id) return;
@@ -266,7 +346,6 @@ function telemetria(view) {
   };
   form.vehicleId.onchange = load;
   form.onsubmit = (e) => { e.preventDefault(); send(Number(form.batteryPct.value)); };
-  view.querySelector('#low').onclick = () => send(12);
   load().catch((e) => UM.toast(e.message, 'error'));
 }
 

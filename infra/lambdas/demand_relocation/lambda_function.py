@@ -77,6 +77,7 @@ def handler(event, context):
                 "sourceZoneId": source["zone_id"],
                 "sourceAvailable": source["available_now"],
                 "suggestedQuantity": quantity,
+                "reason": zone.get("deficit_reason"),
                 "rule": f"disponibles < {MIN_AVAILABLE} y demanda última hora > {MIN_EVENTS}",
             }, correlation_id)
             con.run("""

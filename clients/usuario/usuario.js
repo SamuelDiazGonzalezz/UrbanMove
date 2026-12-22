@@ -17,7 +17,34 @@ UM.gate({
   start,
 });
 
+const INCIDENT_TYPES = { DAMAGE: 'Daño o avería', BATTERY: 'Batería', PARKING: 'Mal aparcado', OTHER: 'Otro' };
+
+/** Avisa cuando mantenimiento resuelve una incidencia del usuario (aunque estuviera desconectado). */
+function watchIncidents(session) {
+  const key = `urbanmove.seenResolved.${session.user.userId}`;
+  let seen = null;
+  try { seen = JSON.parse(localStorage.getItem(key)); } catch { /* sin almacenamiento */ }
+  const check = async () => {
+    let mine;
+    try { mine = await UM.api('/api/incidents/me'); } catch { return; }
+    const resolved = mine.filter((i) => i.status === 'RESOLVED');
+    if (seen === null) {
+      seen = resolved.map((i) => i.incident_id); // primera vez: no avisar de lo antiguo
+    } else {
+      resolved.filter((i) => !seen.includes(i.incident_id)).forEach((i) => {
+        UM.toast(i.resolution || 'Mantenimiento ha resuelto tu incidencia.', 'info',
+          `Incidencia resuelta · ${INCIDENT_TYPES[i.type] || i.type}`);
+        seen.push(i.incident_id);
+      });
+    }
+    try { localStorage.setItem(key, JSON.stringify(seen)); } catch { /* sin almacenamiento */ }
+  };
+  check();
+  setInterval(check, 10000);
+}
+
 function start(session) {
+  watchIncidents(session);
   const main = document.querySelector('main');
   main.innerHTML = `<nav class="tabs" role="tablist"></nav><section id="view"></section>`;
   const view = main.querySelector('#view');
@@ -81,7 +108,17 @@ function mapView(view, session) {
       ]);
       vehicles = v.filter((x) => x.state !== 'RETIRED');
       trip = active;
+      const previous = reservation;
       reservation = mine.find((r) => r.status === 'ACTIVE') || null;
+      // La reserva terminó sin que el usuario hiciera nada: avisar del motivo.
+      if (previous && !reservation && !trip) {
+        const ended = mine.find((r) => r.reservationId === previous.reservationId);
+        if (ended?.status === 'EXPIRED') {
+          UM.toast(`Tu reserva de ${ended.vehicleCode} ha caducado y el vehículo vuelve a estar libre.`, 'info', 'Reserva caducada');
+        } else if (ended?.status === 'CANCELLED' && ended.endReason !== 'USER') {
+          UM.toast(`El vehículo ${ended.vehicleCode} ya no está disponible y tu reserva se ha cancelado.`, 'error', 'Reserva cancelada');
+        }
+      }
       if (!busy) {
         const signature = `${trip?.tripId || ''}|${reservation?.reservationId || ''}|${zones.length}`;
         if (signature !== lastSignature) { lastSignature = signature; renderNow(); }
@@ -274,8 +311,10 @@ function incidentView(view) {
     form.vehicleId.innerHTML = vehicles.filter((v) => v.state !== 'RETIRED').sort((a, b) => a.code.localeCompare(b.code))
       .map((v) => `<option value="${v.vehicleId}">${UM.esc(v.code)} · ${UM.type(v.vehicleType)}</option>`).join('');
     view.querySelector('#mine').innerHTML = mine.length ? mine.map((i) => `
-      <li><div><span class="mono">${UM.esc(codes[i.vehicle_id] || UM.short(i.vehicle_id))}</span> · ${UM.esc(i.type)}
-      <div class="meta">${UM.esc(i.description || '')}</div></div>${UM.state(i.status)}</li>`).join('')
+      <li><div><span class="mono">${UM.esc(codes[i.vehicle_id] || UM.short(i.vehicle_id))}</span> · ${UM.esc(INCIDENT_TYPES[i.type] || i.type)}
+      <div class="meta">${UM.esc(i.description || 'Sin descripción')} · ${UM.dateTime(i.created_at)}</div>
+      ${i.status === 'RESOLVED' ? `<div class="resolution"><b>Resolución:</b> ${UM.esc(i.resolution || 'Resuelta por mantenimiento')}
+        <span class="meta"> · ${UM.dateTime(i.resolved_at)}</span></div>` : ''}</div>${UM.state(i.status)}</li>`).join('')
       : '<li class="empty">No has reportado incidencias.</li>';
   };
   form.onsubmit = async (e) => {

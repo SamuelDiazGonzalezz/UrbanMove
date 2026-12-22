@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -91,6 +92,8 @@ public class AvailabilityService implements EventHandler {
                        count(v.*) FILTER (WHERE v.state = 'IN_USE')            AS in_use,
                        count(v.*) FILTER (WHERE v.state = 'LOW_BATTERY')       AS low_battery,
                        count(v.*) FILTER (WHERE v.state IN ('WITHDRAWN','CHARGING','REPAIRING','READY_FOR_SERVICE')) AS maintenance,
+                       count(v.*) FILTER (WHERE v.state = 'RELOCATING')        AS relocating,
+                       count(v.*) FILTER (WHERE v.state = 'OUT_OF_SERVICE')    AS out_of_service,
                        count(v.*) FILTER (WHERE v.state <> 'RETIRED')          AS total
                 FROM zone_ref z LEFT JOIN vehicle_state v ON v.zone_id = z.zone_id
                 GROUP BY z.zone_id, z.name ORDER BY z.name
@@ -108,7 +111,8 @@ public class AvailabilityService implements EventHandler {
         return Set.of("ZoneCreated", "VehiclePurchased", "VehicleRetired", "VehicleReserved", "ReservationCancelled",
                 "ReservationExpired", "VehiclePickedUp", "VehicleDroppedOff", "TelemetryReceived", "VehicleBatteryLow",
                 "VehicleWithdrawnForMaintenance", "VehicleChargingStarted", "VehicleRepairStarted",
-                "MaintenanceOrderCompleted", "VehicleReturnedToService", "RelocationOrderCompleted");
+                "MaintenanceOrderCompleted", "VehicleReturnedToService", "RelocationOrderStarted",
+                "RelocationOrderCompleted", "RelocationOrderCancelled");
     }
 
     @Override
@@ -127,12 +131,14 @@ public class AvailabilityService implements EventHandler {
             case "VehicleDroppedOff" -> onDroppedOff(e);
             case "TelemetryReceived" -> onTelemetry(e);
             case "VehicleBatteryLow" -> onBatteryLow(e);
-            case "VehicleWithdrawnForMaintenance" -> transition(e, EnumSet.of(AVAILABLE, LOW_BATTERY, RESERVED), WITHDRAWN, Change.clearAssignment());
+            case "VehicleWithdrawnForMaintenance" -> transition(e, EnumSet.of(AVAILABLE, LOW_BATTERY, RESERVED, OUT_OF_SERVICE), WITHDRAWN, Change.clearAssignment());
             case "VehicleChargingStarted" -> transition(e, EnumSet.of(WITHDRAWN), CHARGING, Change.of());
             case "VehicleRepairStarted" -> transition(e, EnumSet.of(WITHDRAWN), REPAIRING, Change.of());
             case "MaintenanceOrderCompleted" -> onMaintenanceCompleted(e);
             case "VehicleReturnedToService" -> onReturned(e);
+            case "RelocationOrderStarted" -> onRelocationStarted(e);
             case "RelocationOrderCompleted" -> onRelocated(e);
+            case "RelocationOrderCancelled" -> releaseAll(e, ids(e, "vehicleIds"));
             default -> log.debug("Evento ignorado {}", e.eventType());
         }
     }
@@ -142,10 +148,12 @@ public class AvailabilityService implements EventHandler {
         if (find(vehicleId).isPresent()) {
             return;
         }
+        // Operaciones puede dar de alta un vehículo directamente como "No disponible".
+        String initial = OUT_OF_SERVICE.name().equals(e.text("initialState")) ? OUT_OF_SERVICE.name() : AVAILABLE.name();
         jdbc.update("""
                 INSERT INTO vehicle_state (vehicle_id, code, vehicle_type, state, zone_id, latitude, longitude, battery_pct)
-                VALUES (?::uuid, ?, ?, 'AVAILABLE', ?, ?, ?, ?)
-                """, vehicleId, e.text("code"), e.text("vehicleType"), e.text("zoneId"),
+                VALUES (?::uuid, ?, ?, ?, ?, ?, ?, ?)
+                """, vehicleId, e.text("code"), e.text("vehicleType"), initial, e.text("zoneId"),
                 e.decimal("latitude"), e.decimal("longitude"), e.integer("batteryPct"));
         publishChange(get(vehicleId), null, e, "PURCHASED");
     }
@@ -194,6 +202,63 @@ public class AvailabilityService implements EventHandler {
                        longitude = COALESCE(?, longitude), version = version + 1, updated_at = now()
                 WHERE vehicle_id = ?::uuid
                 """, battery, lat, lon, e.text("vehicleId"));
+        // La batería manda: una lectura puede hundir o recuperar el estado.
+        syncBatteryState(get(e.text("vehicleId")), e.eventId(), e.eventType());
+    }
+
+    /** AVAILABLE con batería < 20 % pasa a LOW_BATTERY; LOW_BATTERY con ≥ 20 % vuelve a AVAILABLE. */
+    private void syncBatteryState(Vehicle v, String sourceId, String sourceType) {
+        Integer battery = v.batteryPct();
+        if (battery == null) {
+            return;
+        }
+        if (v.state().equals(AVAILABLE.name()) && battery < LOW_BATTERY_PCT) {
+            applyChange(v, LOW_BATTERY, Change.of(), sourceId, sourceType, "BATTERY_LOW");
+        } else if (v.state().equals(LOW_BATTERY.name()) && battery >= LOW_BATTERY_PCT) {
+            applyChange(v, AVAILABLE, Change.of(), sourceId, sourceType, "BATTERY_RECOVERED");
+        }
+    }
+
+    /** Estado al volver a la calle: depende solo de la batería. */
+    private static VehicleState byBattery(Integer battery) {
+        return battery != null && battery < LOW_BATTERY_PCT ? LOW_BATTERY : AVAILABLE;
+    }
+
+    /** Corrige al arrancar los vehículos cuyo estado no cuadra con su batería (datos anteriores al arreglo). */
+    @Transactional
+    public int reconcileBatteryStates() {
+        List<Vehicle> broken = jdbc.query("""
+                SELECT * FROM vehicle_state
+                WHERE battery_pct IS NOT NULL
+                  AND ((state = 'LOW_BATTERY' AND battery_pct >= ?) OR (state = 'AVAILABLE' AND battery_pct < ?))
+                """, MAPPER, LOW_BATTERY_PCT, LOW_BATTERY_PCT);
+        broken.forEach(v -> syncBatteryState(v, null, "BatteryReconciliation"));
+        return broken.size();
+    }
+
+    // ---------------------------------------------------------------- comandos de operaciones
+
+    /** Retirada manual desde Flota: el vehículo queda "No disponible" (sin orden de taller). */
+    @Transactional
+    public Vehicle takeOutOfService(String vehicleId, String reason) {
+        Vehicle v = get(vehicleId);
+        if (!Set.of(AVAILABLE.name(), LOW_BATTERY.name(), RESERVED.name()).contains(v.state())) {
+            throw ApiException.conflict("VEHICLE_BUSY", "No se puede retirar: el vehículo está " + v.state());
+        }
+        applyChange(v, OUT_OF_SERVICE, Change.clearAssignment(), null, "OperatorCommand",
+                reason == null || reason.isBlank() ? "OUT_OF_SERVICE" : "OUT_OF_SERVICE: " + reason);
+        return get(vehicleId);
+    }
+
+    /** Vuelve a poner en servicio un vehículo retirado a mano. */
+    @Transactional
+    public Vehicle reactivate(String vehicleId) {
+        Vehicle v = get(vehicleId);
+        if (!v.state().equals(OUT_OF_SERVICE.name())) {
+            throw ApiException.conflict("NOT_OUT_OF_SERVICE", "Solo se reactivan vehículos marcados como no disponibles");
+        }
+        applyChange(v, byBattery(v.batteryPct()), Change.of(), null, "OperatorCommand", "REACTIVATED");
+        return get(vehicleId);
     }
 
     private void onBatteryLow(EventEnvelope e) {
@@ -219,18 +284,63 @@ public class AvailabilityService implements EventHandler {
         transition(e, EnumSet.of(READY_FOR_SERVICE), AVAILABLE, change);
     }
 
-    private void onRelocated(EventEnvelope e) {
-        String toZone = e.text("toZoneId");
-        Optional<ZoneRef> zone = zone(toZone);
-        if (zone.isEmpty() || e.payload().get("vehicleIds") == null) {
-            return;
+    /** Al iniciar la orden, sus vehículos quedan bloqueados (RELOCATING): nadie puede reservarlos. */
+    private void onRelocationStarted(EventEnvelope e) {
+        for (String vehicleId : ids(e, "vehicleIds")) {
+            find(vehicleId).ifPresent(v -> {
+                if (v.state().equals(AVAILABLE.name()) || v.state().equals(LOW_BATTERY.name())) {
+                    applyChange(v, RELOCATING, Change.of(), e.eventId(), e.eventType(), "RELOCATION_STARTED");
+                } else {
+                    reject(v, RELOCATING, e);
+                }
+            });
         }
-        e.payload().get("vehicleIds").forEach(node -> find(node.asText()).ifPresent(v -> {
-            if (v.state().equals(AVAILABLE.name()) || v.state().equals(LOW_BATTERY.name())) {
-                applyChange(v, VehicleState.valueOf(v.state()),
-                        Change.of().zone(zone.get().zoneId()).position(jitter(zone.get().latitude()), jitter(zone.get().longitude())), e, "RELOCATED");
-            }
-        }));
+    }
+
+    /**
+     * Al completar: los movidos aparecen en la zona destino; los que no se movieron se liberan donde
+     * estaban. En ambos casos el estado vuelve a depender de la batería, así ninguno se queda bloqueado.
+     */
+    private void onRelocated(EventEnvelope e) {
+        Optional<ZoneRef> zone = zone(e.text("toZoneId"));
+        for (String vehicleId : ids(e, "vehicleIds")) {
+            find(vehicleId).ifPresent(v -> {
+                if (!Set.of(RELOCATING.name(), AVAILABLE.name(), LOW_BATTERY.name()).contains(v.state())) {
+                    return;
+                }
+                Change change = Change.of();
+                zone.ifPresent(z -> change.zone(z.zoneId()).position(jitter(z.latitude()), jitter(z.longitude())));
+                applyChange(v, byBattery(v.batteryPct()), change, e.eventId(), e.eventType(), "RELOCATED");
+            });
+        }
+        releaseAll(e, ids(e, "releasedVehicleIds"));
+    }
+
+    /** Devuelve al servicio, en su zona, los vehículos bloqueados por una orden que no los movió. */
+    private void releaseAll(EventEnvelope e, List<String> vehicleIds) {
+        for (String vehicleId : vehicleIds) {
+            find(vehicleId).filter(v -> v.state().equals(RELOCATING.name()))
+                    .ifPresent(v -> applyChange(v, byBattery(v.batteryPct()), Change.of(), e.eventId(), e.eventType(), "RELOCATION_RELEASED"));
+        }
+    }
+
+    private static List<String> ids(EventEnvelope e, String field) {
+        List<String> out = new ArrayList<>();
+        if (e.payload() != null && e.payload().get(field) != null) {
+            e.payload().get(field).forEach(node -> out.add(node.asText()));
+        }
+        return out;
+    }
+
+    private void reject(Vehicle v, VehicleState to, EventEnvelope e) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("vehicleId", v.vehicleId());
+        payload.put("currentState", v.state());
+        payload.put("requestedState", to.name());
+        payload.put("triggerEventType", e.eventType());
+        payload.put("triggerEventId", e.eventId());
+        events.append("vehicle-availability", v.vehicleId(), "VehicleTransitionRejected", payload);
+        log.warn("Transición rechazada {} -> {} por {}", v.state(), to, e.eventType());
     }
 
     // ---------------------------------------------------------------- núcleo de transición
@@ -244,20 +354,17 @@ public class AvailabilityService implements EventHandler {
         }
         VehicleState from = VehicleState.valueOf(current.get().state());
         if (!allowedFrom.contains(from)) {
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("vehicleId", vehicleId);
-            payload.put("currentState", from.name());
-            payload.put("requestedState", to.name());
-            payload.put("triggerEventType", e.eventType());
-            payload.put("triggerEventId", e.eventId());
-            events.append("vehicle-availability", vehicleId, "VehicleTransitionRejected", payload);
-            log.warn("Transición rechazada {} -> {} por {}", from, to, e.eventType());
+            reject(current.get(), to, e);
             return;
         }
         applyChange(current.get(), to, change, e, e.eventType());
     }
 
     private void applyChange(Vehicle v, VehicleState to, Change c, EventEnvelope cause, String reason) {
+        applyChange(v, to, c, cause.eventId(), cause.eventType(), reason);
+    }
+
+    private void applyChange(Vehicle v, VehicleState to, Change c, String sourceId, String sourceType, String reason) {
         int updated = jdbc.update("""
                 UPDATE vehicle_state SET state = ?, zone_id = ?, latitude = ?, longitude = ?, battery_pct = ?,
                        reservation_id = ?, user_id = ?, version = version + 1, updated_at = now()
@@ -273,10 +380,14 @@ public class AvailabilityService implements EventHandler {
         if (updated == 0) {
             throw new IllegalStateException("Conflicto de versión en " + v.vehicleId() + "; se reintentará");
         }
-        publishChange(get(v.vehicleId()), VehicleState.valueOf(v.state()), cause, reason);
+        publishChange(get(v.vehicleId()), VehicleState.valueOf(v.state()), sourceId, sourceType, reason);
     }
 
     private void publishChange(Vehicle v, VehicleState from, EventEnvelope cause, String reason) {
+        publishChange(v, from, cause.eventId(), cause.eventType(), reason);
+    }
+
+    private void publishChange(Vehicle v, VehicleState from, String sourceId, String sourceType, String reason) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("vehicleId", v.vehicleId());
         payload.put("code", v.code());
@@ -290,8 +401,8 @@ public class AvailabilityService implements EventHandler {
         payload.put("reservationId", v.reservationId());
         payload.put("userId", v.userId());
         payload.put("reason", reason);
-        payload.put("sourceEventId", cause.eventId());
-        payload.put("sourceEventType", cause.eventType());
+        payload.put("sourceEventId", sourceId);
+        payload.put("sourceEventType", sourceType);
         events.append("vehicle-availability", v.vehicleId(), "VehicleAvailabilityChanged", payload);
     }
 

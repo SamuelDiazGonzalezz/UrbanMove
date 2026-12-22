@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>UrbanMove · Operaciones</title>
-  <link rel="stylesheet" href="/shared/base.css?v=2">
+  <link rel="stylesheet" href="/shared/base.css?v=5">
   <style>
-    .cols { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .cols { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; align-items: start; }
     .cols .panel + .panel { margin-top: 0; }
     .stack { display: flex; flex-direction: column; gap: 16px; }
     .stack .panel + .panel { margin-top: 0; }
@@ -25,13 +25,19 @@
     .check input { width: auto; }
     .flow td { font-size: 12px; }
     a.link { color: inherit; }
+    .demand-list li { padding: 9px 0; }
+    .demand-list .zone { font-size: 13px; }
+    .demand-list .meta { font-size: 11px; margin-top: 2px; }
+    .low-flag { margin-left: 8px; padding: 1px 6px; background: var(--ink); color: var(--paper); font-size: 10px; letter-spacing: 0.1em; }
+    .low-flag[hidden] { display: none; }
+    .panel h2 .btn { letter-spacing: 0.12em; }
     @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body data-app="operaciones">
   <main class="page"></main>
   <dialog id="dialog"></dialog>
-  <script src="/shared/app.js?v=2"></script>
-  <script src="/operaciones/operaciones.js?v=2"></script>
+  <script src="/shared/app.js?v=5"></script>
+  <script src="/operaciones/operaciones.js?v=5"></script>
 </body>
 </html>

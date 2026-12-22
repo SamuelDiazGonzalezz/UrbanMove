@@ -114,7 +114,7 @@ public class MaintenanceService {
         Map<String, Object> order = require(orderId, "OPEN");
         String vehicleId = order.get("vehicle_id").toString();
         String state = vehicleState(vehicleId);
-        if (!Set.of("AVAILABLE", "LOW_BATTERY", "RESERVED").contains(state)) {
+        if (!Set.of("AVAILABLE", "LOW_BATTERY", "RESERVED", "OUT_OF_SERVICE").contains(state)) {
             throw ApiException.conflict("VEHICLE_BUSY", "No se puede retirar: el vehículo está " + state);
         }
         move(orderId, "WITHDRAWN", assignee);

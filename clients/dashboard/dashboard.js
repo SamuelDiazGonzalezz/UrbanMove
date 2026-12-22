@@ -14,15 +14,21 @@ const ZONES = {};
 function start() {
   const main = document.querySelector('main');
   main.innerHTML = `
-    <p class="stamp" id="stamp">Cargando marts…</p>
+    <div class="toolbar">
+      <p class="stamp" id="stamp">Cargando marts…</p>
+      <label class="filter"><span>Tipo de vehículo</span>
+        <select id="vtype"><option value="">Todos</option><option value="BICYCLE">Bicicleta</option>
+        <option value="ELECTRIC_BICYCLE">Bici eléctrica</option><option value="ELECTRIC_SCOOTER">Patinete</option></select></label>
+    </div>
     <section class="kpis" id="kpis"></section>
     <section class="grid">
-      <div class="panel c5"><h2>Flota por estado</h2><div id="fleet-state"></div></div>
-      <div class="panel c7"><h2>Flota por zona</h2><div id="fleet-zone"></div>
-        <div class="legend"><span><i class="seg-AVAILABLE"></i>Disponible</span><span><i class="seg-RESERVED"></i>Reservado</span><span><i class="seg-IN_USE"></i>En uso</span><span><i class="seg-LOW_BATTERY"></i>Batería baja</span><span><i class="seg-MAINT"></i>Mantenimiento</span></div></div>
-      <div class="panel c8"><h2>Viajes por hora <span>hoy</span></h2><div id="trips-hour"></div></div>
-      <div class="panel c4"><h2>Reservas <span>hoy</span></h2><div id="reservations"></div></div>
-      <div class="panel c7"><h2>Demanda por zona <span>última hora</span></h2><div id="demand"></div></div>
+      <div class="panel c12 deficit-panel"><h2>Déficits <span id="deficit-count"></span></h2><div id="deficits"></div></div>
+      <div class="panel c5"><h2>Flota por estado <span class="tsel"></span></h2><div id="fleet-state"></div></div>
+      <div class="panel c7"><h2>Flota por zona <span class="tsel"></span></h2><div id="fleet-zone"></div>
+        <div class="legend"><span><i class="seg-AVAILABLE"></i>Disponible</span><span><i class="seg-RESERVED"></i>Reservado</span><span><i class="seg-IN_USE"></i>En uso</span><span><i class="seg-LOW_BATTERY"></i>Batería baja</span><span><i class="seg-MAINT"></i>Taller o no disponible</span></div></div>
+      <div class="panel c8"><h2>Viajes por hora <span class="tsel">hoy</span></h2><div id="trips-hour"></div></div>
+      <div class="panel c4"><h2>Reservas <span class="tsel">hoy</span></h2><div id="reservations"></div></div>
+      <div class="panel c7"><h2>Demanda por zona <span>última hora · todos los tipos</span></h2><div id="demand"></div></div>
       <div class="panel c5"><h2>Rutas más usadas</h2><div id="routes"></div></div>
       <div class="panel c6"><h2>Mantenimiento</h2><div id="maintenance"></div></div>
       <div class="panel c6"><h2>Recolocación</h2><div id="relocation"></div></div>
@@ -32,6 +38,12 @@ function start() {
     </section>`;
   UM.api('/api/zones', { auth: false }).then((zones) => zones.forEach((z) => { ZONES[z.zoneId] = z.name; })).catch(() => {});
   const tick = () => Promise.all([load(), health()]);
+  const vtype = document.getElementById('vtype');
+  try { vtype.value = localStorage.getItem('urbanmove.dashboard.vtype') || ''; } catch { /* sin almacenamiento */ }
+  vtype.onchange = () => {
+    try { localStorage.setItem('urbanmove.dashboard.vtype', vtype.value); } catch { /* sin almacenamiento */ }
+    load();
+  };
   tick();
   setInterval(tick, 5000);
 }
@@ -46,7 +58,18 @@ function hbars(rows, labelOf, valueOf) {
 
 async function load() {
   let d;
-  try { d = await UM.api('/api/analytics/dashboard'); } catch (e) { set('stamp', UM.esc(e.message)); return; }
+  const type = document.getElementById('vtype').value;
+  let orders = [];
+  try {
+    [d, orders] = await Promise.all([
+      UM.api(`/api/analytics/dashboard${type ? `?vehicleType=${type}` : ''}`),
+      UM.api('/api/relocation-orders').catch(() => []),
+    ]);
+  } catch (e) { set('stamp', UM.esc(e.message)); return; }
+  const typeLabel = type ? UM.TYPES[type] : 'todos los tipos';
+  document.querySelectorAll('.tsel').forEach((el) => {
+    el.textContent = el.textContent.startsWith('hoy') ? `hoy · ${typeLabel}` : typeLabel;
+  });
   if (!d.build) {
     set('stamp', 'Todavía no hay ningún build de marts: aparecerá en cuanto la Lambda mart-builder procese los primeros eventos.');
     return;
@@ -55,7 +78,7 @@ async function load() {
 
   const byState = Object.fromEntries(d.fleetByState.map((r) => [r.state, Number(r.vehicles)]));
   const total = Object.entries(byState).filter(([s]) => s !== 'RETIRED').reduce((s, [, n]) => s + n, 0);
-  const maint = ['WITHDRAWN', 'CHARGING', 'REPAIRING', 'READY_FOR_SERVICE'].reduce((s, k) => s + (byState[k] || 0), 0);
+  const maint = ['WITHDRAWN', 'CHARGING', 'REPAIRING', 'READY_FOR_SERVICE', 'RELOCATING', 'OUT_OF_SERVICE'].reduce((s, k) => s + (byState[k] || 0), 0);
   const r = d.reservationsToday;
   const t = d.tripsToday;
   const deficits = d.demand.filter((z) => z.status === 'DEFICIT').length;
@@ -65,19 +88,36 @@ async function load() {
     <div><div class="label">Reservas hoy</div><div class="big">${UM.num(r.reserved)}</div><div class="sub">${UM.num(r.expired)} expiradas</div></div>
     <div><div class="label">Viajes hoy</div><div class="big">${UM.num(t.trips)}</div><div class="sub">${UM.duration(t.avg_duration_seconds)} de media</div></div>
     <div><div class="label">Ingresos hoy</div><div class="big">${UM.money(t.revenue).replace(/\s?€/, '')}<span style="font-size:18px"> €</span></div><div class="sub">${UM.num(t.distance_meters / 1000, 1)} km</div></div>
-    <div class="${deficits ? 'alert' : ''}"><div class="label">Zonas en déficit</div><div class="big">${deficits}</div><div class="sub">${maint} en mantenimiento</div></div>`);
+    <div class="${deficits ? 'alert' : ''}"><div class="label">Zonas en déficit</div><div class="big">${deficits}</div><div class="sub">${maint} en taller o no disponibles</div></div>`);
 
-  const order = ['AVAILABLE', 'RESERVED', 'IN_USE', 'LOW_BATTERY', 'WITHDRAWN', 'CHARGING', 'REPAIRING', 'READY_FOR_SERVICE', 'RETIRED'];
+  const order = ['AVAILABLE', 'RESERVED', 'IN_USE', 'LOW_BATTERY', 'RELOCATING', 'OUT_OF_SERVICE', 'WITHDRAWN', 'CHARGING', 'REPAIRING', 'READY_FOR_SERVICE', 'RETIRED'];
   set('fleet-state', hbars(order.filter((s) => byState[s] != null).map((s) => ({ s, n: byState[s] })), (x) => UM.STATES[x.s], (x) => x.n));
 
   const zoneMax = Math.max(1, ...d.fleetByZone.map((z) => ['available', 'reserved', 'in_use', 'low_battery', 'maintenance'].reduce((s, k) => s + Number(z[k] || 0), 0)));
   set('fleet-zone', d.fleetByZone.map((z) => {
     const segs = [['AVAILABLE', z.available], ['RESERVED', z.reserved], ['IN_USE', z.in_use], ['LOW_BATTERY', z.low_battery], ['MAINT', z.maintenance]];
     const sum = segs.reduce((s, [, n]) => s + Number(n || 0), 0);
-    return `<div class="zone-row"><span>${UM.esc(zn(z.zone_id))}</span>
-      <span class="stack-bar" style="width:${Math.max(2, (sum / zoneMax) * 100)}%">${segs.filter(([, n]) => Number(n) > 0).map(([k, n]) => `<span class="seg-${k}" style="flex:${n}" title="${k}: ${n}"></span>`).join('')}</span>
+    // Una zona sin vehículos sigue apareciendo, con la barra vacía.
+    return `<div class="zone-row ${sum ? '' : 'zero'}"><span>${UM.esc(z.zone_name || zn(z.zone_id))}</span>
+      ${sum ? `<span class="stack-bar" style="width:${Math.max(2, (sum / zoneMax) * 100)}%">${segs.filter(([, n]) => Number(n) > 0).map(([k, n]) => `<span class="seg-${k}" style="flex:${n}" title="${k}: ${n}"></span>`).join('')}</span>`
+        : '<span class="empty-bar">sin vehículos</span>'}
       <span class="mono" style="text-align:right">${sum}</span></div>`;
   }).join('') || '<p class="empty">Sin datos.</p>');
+
+  const open = orders.filter((o) => ['CREATED', 'ASSIGNED', 'IN_PROGRESS'].includes(o.status));
+  set('deficit-count', d.deficits.length ? `${d.deficits.length} zona${d.deficits.length > 1 ? 's' : ''}` : 'ninguna');
+  set('deficits', d.deficits.length ? `<div class="table-wrap"><table><thead><tr><th>Zona</th><th class="num">Disponibles</th>
+    <th class="num">Demanda 1 h</th><th>Motivo</th><th>Recolocación</th></tr></thead><tbody>
+    ${d.deficits.map((z) => {
+      const o = open.find((x) => x.to_zone_id === z.zone_id);
+      return `<tr><td><b>${UM.esc(z.zone_name || zn(z.zone_id))}</b></td><td class="num">${z.available_now}</td>
+        <td class="num" title="reservas ${z.reservations_last_hour} · rechazos ${z.rejections_last_hour} · viajes ${z.rides_started_last_hour}">${z.demand_last_hour}</td>
+        <td>${UM.esc(z.deficit_reason || '—')}</td>
+        <td>${o ? `${UM.state(o.status)} <span class="muted">desde ${UM.esc(zn(o.from_zone_id))}</span>` : '<span class="muted">sin orden todavía</span>'}</td></tr>`;
+    }).join('')}</tbody></table></div>
+    <p class="muted" style="font-size:12px;margin:12px 0 0">Regla: una zona está en déficit si no le queda ningún vehículo disponible, o si tiene menos de 3 disponibles y demanda alta en la última hora (reservas, intentos rechazados y viajes iniciados).</p>`
+    : '<p class="empty">Ninguna zona en déficit: todas tienen vehículos disponibles suficientes para su demanda.</p>');
+  document.querySelector('.deficit-panel').classList.toggle('alert-panel', d.deficits.length > 0);
 
   const hours = Array.from({ length: 24 }, (_, h) => Number(d.tripsByHour.find((x) => Number(x.hour) === h)?.trips || 0));
   const hmax = Math.max(1, ...hours);
