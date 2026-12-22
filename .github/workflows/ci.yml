@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main, prototipo1 ]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Build & Test Microservices (Java 21)
@@ -69,3 +73,47 @@ jobs:
           TF_VAR_aws_access_key: "mock_access_key"
           TF_VAR_aws_secret_key: "mock_secret_key"
         run: terraform plan -var-file=environments/local.tfvars -input=false
+
+  structurizr:
+    name: Validate & Export Structurizr C4 Architecture
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Architecture DSL & Docs Safety Tests
+        run: python -m unittest discover -s scripts/tests -p "test_*.py" -v
+
+      - name: Validate Structurizr DSL (Docker)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            structurizr/cli:latest \
+            validate -workspace /usr/local/structurizr/workspace.dsl
+
+      - name: Export C4 Diagrams (Mermaid & PlantUML)
+        run: |
+          mkdir -p build/structurizr/mermaid build/structurizr/plantuml
+          docker run --rm \
+            -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            -v "${{ github.workspace }}/build/structurizr:/out" \
+            structurizr/cli:latest \
+            export -workspace /usr/local/structurizr/workspace.dsl -format mermaid -output /out/mermaid
+          docker run --rm \
+            -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            -v "${{ github.workspace }}/build/structurizr:/out" \
+            structurizr/cli:latest \
+            export -workspace /usr/local/structurizr/workspace.dsl -format plantuml/c4plantuml -output /out/plantuml
+
+      - name: Upload Architecture Diagrams Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: structurizr-architecture-diagrams
+          path: build/structurizr/
+          retention-days: 30

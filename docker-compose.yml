@@ -235,6 +235,18 @@ services:
     container_name: urbanmove-analytics
     environment: { <<: *service-env, DB_NAME: analytics_db }
 
+  # Visor interactivo de arquitectura C4 (Structurizr Lite):
+  #   docker compose --profile docs up -d structurizr  →  http://localhost:8090
+  structurizr:
+    image: structurizr/lite:latest
+    container_name: urbanmove-structurizr
+    profiles: [docs]
+    ports:
+      - "${STRUCTURIZR_PORT:-8090}:8080"
+    volumes:
+      - ./docs/01-arquitectura:/usr/local/structurizr
+    restart: unless-stopped
+
 volumes:
   pgdata:
   localstack_data:
