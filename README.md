@@ -53,6 +53,22 @@ Todos los microservicios exponen también su especificación **OpenAPI 3.0** (v�
 | `history` | http://localhost:8080/openapi/history/v3/api-docs |
 | `analytics` | http://localhost:8080/openapi/analytics/v3/api-docs |
 
+### 📐 Arquitectura C4 (Structurizr) y Contratos
+
+- **Visor interactivo C4 (Structurizr vNext):**
+  ```bash
+  docker compose --profile docs up -d structurizr
+  ```
+  Abre **http://localhost:8090** para explorar las vistas `SystemContext`, `Containers`, `LocalDeployment` y los diagramas de componentes extraídos automáticamente (`!components`) de `reservations` y `rides`. Fuente: [workspace.dsl](docs/01-arquitectura/workspace.dsl).
+- **Contratos de eventos (JSON Schema):** [contracts/](contracts/README.md) (`envelope.v1.json`).
+
+### ✅ Calidad, Cobertura (JaCoCo) y CI
+
+- **Tests + puerta de cobertura JaCoCo:** `mvn -B -ntp clean verify` genera los informes HTML en `services/<nombre>/target/site/jacoco/index.html` y bloquea PRs si la cobertura de líneas cae por debajo de `<jacoco.line.minimum>` en [pom.xml](pom.xml) (sube progresivamente según crezcan los tests).
+- **Tests DSL / CI:** `python -m unittest discover -s scripts/tests -p "test_*.py" -v`.
+- **GitHub Actions (`.github/workflows/ci.yml`):** en cada push y Pull Request ejecuta `mvn clean verify` (sube artefacto `jacoco-coverage-reports`), valida Terraform (`fmt/validate/plan` con GitHub Secrets y fallback seguro) y valida/exporta Structurizr a Mermaid y PlantUML (`structurizr-architecture-diagrams`).
+- **Resumen detallado de estas mejoras:** [BITACORA-CALIDAD-CI-Y-ARQUITECTURA.md](docs/02-desarrollo/BITACORA-CALIDAD-CI-Y-ARQUITECTURA.md).
+
 Parar: `docker compose down` · Parar y borrar datos: `docker compose down -v`
 
 Tests (en contenedor, sin JDK local):
