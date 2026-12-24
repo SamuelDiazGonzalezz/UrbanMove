@@ -26,10 +26,18 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Run Maven Tests
+      - name: Run Maven Verify (Tests + JaCoCo Coverage Gate)
         env:
           DOCKER_API_VERSION: '1.44'
-        run: mvn -B -ntp clean test
+        run: mvn -B -ntp clean verify
+
+      - name: Upload JaCoCo Coverage Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-reports
+          path: services/*/target/site/jacoco/
+          retention-days: 14
 
   terraform:
     name: Validate Terraform & Cloud Native IaC
