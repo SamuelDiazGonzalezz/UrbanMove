@@ -111,6 +111,7 @@ jobs:
       - name: Export C4 Diagrams (Mermaid & PlantUML)
         run: |
           mkdir -p build/structurizr/mermaid build/structurizr/plantuml
+          chmod -R 777 build/structurizr
           docker run --rm \
             -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
             -v "${{ github.workspace }}/services:/usr/services:ro" \
