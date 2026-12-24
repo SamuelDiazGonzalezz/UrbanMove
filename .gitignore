@@ -58,6 +58,10 @@ override.tf.json
 .terraformrc
 terraform.rc
 
+# --- Structurizr runtime cache ---
+docs/01-arquitectura/.structurizr/
+docs/01-arquitectura/workspace.json
+
 # --- LocalStack / datos locales ---
 .localstack/
 localstack-data/

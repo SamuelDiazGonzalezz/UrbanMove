@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://urbanmove.local/schemas/envelope.v1.json",
+  "title": "UrbanMove Event Envelope v1",
+  "description": "Sobre canónico obligatorio para todos los eventos de dominio publicados en EventBridge / SQS / Data Lake S3.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "schema",
+    "occurredAt",
+    "source",
+    "producer",
+    "correlationId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento para deduplicación e idempotencia."
+    },
+    "eventType": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Tipo de evento de dominio (ej. VehicleReserved, TripRecorded, DemandHotspotDetected)."
+    },
+    "eventVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Versión del esquema del payload."
+    },
+    "schema": {
+      "type": "string",
+      "format": "uri",
+      "description": "URI del JSON Schema del evento."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Instante UTC en que ocurrió el hecho de negocio."
+    },
+    "recordedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Instante UTC en que se persistió en el outbox/event store."
+    },
+    "source": {
+      "type": "string",
+      "description": "Recurso origen del evento (ej. urbanmove.rides, zone-vegueta)."
+    },
+    "producer": {
+      "type": "string",
+      "description": "Microservicio o Lambda que emite el evento."
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador de correlación extremo a extremo para trazabilidad en logs y Data Lake."
+    },
+    "causationId": {
+      "type": ["string", "null"],
+      "description": "eventId del evento previo que causó este evento (si aplica)."
+    },
+    "payload": {
+      "type": "object",
+      "description": "Datos específicos del evento."
+    }
+  },
+  "additionalProperties": true
+}

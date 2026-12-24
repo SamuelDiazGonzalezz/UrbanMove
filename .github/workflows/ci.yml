@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main, prototipo1 ]
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: Build & Test Microservices (Java 21)
@@ -22,10 +26,18 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
-      - name: Run Maven Tests
+      - name: Run Maven Verify (Tests + JaCoCo Coverage Gate)
         env:
           DOCKER_API_VERSION: '1.44'
-        run: mvn -B -ntp clean test
+        run: mvn -B -ntp clean verify
+
+      - name: Upload JaCoCo Coverage Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-reports
+          path: services/*/target/site/jacoco/
+          retention-days: 14
 
   terraform:
     name: Validate Terraform & Cloud Native IaC
@@ -65,7 +77,65 @@ jobs:
       - name: Terraform Plan (LocalStack Spec Check)
         working-directory: infra/terraform
         env:
-          TF_VAR_db_password: "mock_db_password"
-          TF_VAR_aws_access_key: "mock_access_key"
-          TF_VAR_aws_secret_key: "mock_secret_key"
+          TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD || 'ci-placeholder-not-a-secret' }}
+          TF_VAR_aws_access_key: ${{ secrets.TF_VAR_AWS_ACCESS_KEY || 'test' }}
+          TF_VAR_aws_secret_key: ${{ secrets.TF_VAR_AWS_SECRET_KEY || 'test' }}
         run: terraform plan -var-file=environments/local.tfvars -input=false
+
+  structurizr:
+    name: Validate & Export Structurizr C4 Architecture
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Compile Critical Services for !components Scan
+        run: mvn -B -ntp compile -pl services/reservations,services/rides -am
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Architecture DSL & Docs Safety Tests
+        run: python -m unittest discover -s scripts/tests -p "test_*.py" -v
+
+      - name: Validate Structurizr DSL (Docker)
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            -v "${{ github.workspace }}/services:/usr/services:ro" \
+            structurizr/structurizr:latest \
+            validate -workspace /usr/local/structurizr/workspace.dsl
+
+      - name: Export C4 Diagrams (Mermaid & PlantUML)
+        run: |
+          mkdir -p build/structurizr/mermaid build/structurizr/plantuml
+          chmod -R 777 build/structurizr
+          docker run --rm \
+            -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            -v "${{ github.workspace }}/services:/usr/services:ro" \
+            -v "${{ github.workspace }}/build/structurizr:/out" \
+            structurizr/structurizr:latest \
+            export -workspace /usr/local/structurizr/workspace.dsl -format mermaid -output /out/mermaid
+          docker run --rm \
+            -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            -v "${{ github.workspace }}/services:/usr/services:ro" \
+            -v "${{ github.workspace }}/build/structurizr:/out" \
+            structurizr/structurizr:latest \
+            export -workspace /usr/local/structurizr/workspace.dsl -format plantuml/c4plantuml -output /out/plantuml
+
+      - name: Upload Architecture Diagrams Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: structurizr-architecture-diagrams
+          path: build/structurizr/
+          retention-days: 30
