@@ -3,7 +3,7 @@
 > **Esta carpeta es la fuente de verdad del diseño.** La arquitectura vigente es el
 > **Prototipo 1** (13 microservicios + 5 Lambdas), no el monolito `core-fleet` de la Fase 0.
 > La hoja de ruta operativa es [DEUDA-Y-ROADMAP-2026-11-24.md](00-gestion/DEUDA-Y-ROADMAP-2026-11-24.md).
-> **Última reestructuración:** noviembre de 2026.
+> **Última actualización:** diciembre de 2026.
 
 ---
 
@@ -14,6 +14,7 @@ docs/
 ├── README.md                     este índice
 ├── 00-gestion/
 │   ├── ACTION-PLAN.md            plan histórico de la Fase 0 (no vigente)
+│   ├── DEUDA-Y-RECOMENDACION-LOCALSTACK.pdf  auditoría de deuda y recomendación LocalStack vs AWS
 │   ├── DEUDA-Y-ROADMAP-2026-11-24.md  hoja de ruta vigente y deuda técnica
 │   ├── ESTADO-Y-PENDIENTES-2026-11-21.md  situación del MVP de Fase 0 (histórico)
 │   ├── GITHUB-WORKFLOW.md        uso mínimo de issues y etiquetas
@@ -22,6 +23,7 @@ docs/
 │   └── PLAN.md                   plan maestro, fases, riesgos y rúbrica
 ├── 01-arquitectura/
 │   ├── ARCHITECTURE.md           C4, servicios, estados y despliegue
+│   ├── workspace.dsl             modelo C4 Structurizr vNext (+ !components de reservations y rides)
 │   ├── DATA-ARCHITECTURE.md      PostgreSQL, S3, DynamoDB, marts y RDS
 │   ├── DATA-DICTIONARY.md        atributos de todas las tablas (documento vivo)
 │   ├── DATA-MODEL.md             relaciones entre tablas y grano de cada capa
@@ -33,7 +35,10 @@ docs/
 │   └── adr/                      decisiones arquitectónicas (0001-0013)
 ├── 02-desarrollo/
 │   ├── PROTOTIPO-1.md            qué hay implementado en la arquitectura vigente
-│   ├── BITACORA-PROTOTIPO-1.md   qué se hizo y cuándo
+│   ├── BITACORA-PROTOTIPO-1.md   qué se hizo y cuándo (fase inicial)
+│   ├── BITACORA-CALIDAD-CI-Y-ARQUITECTURA.md  OpenAPI, Structurizr, JaCoCo y CI/CD
+│   ├── RESUMEN-MEJORAS-2026-12.md  estado consolidado: tests, cobertura Java/Python, Locust y CI
+│   ├── SESSION-HANDOFF-PROTOTIPO-1.md  traspaso de sesión prototipo1
 │   ├── egm-implementation-readiness-report.md  auditoría de calidad y madurez
 │   ├── LOCAL-DEV.md              herramientas, versiones y arranque local
 │   ├── MANUAL-PRUEBAS-MVP.md     manual de usuario y pruebas del MVP de Fase 0 (histórico)
@@ -43,9 +48,12 @@ docs/
 ├── 03-operacion/
 │   ├── CI-CD.md                  pipelines, quality gates y secretos
 │   ├── AWS-MIGRATION-GUIDE.md    migración de LocalStack a AWS real
+│   ├── JUSTIFICACION-INFRAESTRUCTURA.md  por qué priorizamos infraestructura y DevOps
 │   └── TERRAFORM-FULL.md         plataforma completa como código (VPC, RDS, ECS, CD)
-└── 04-enunciado/
-    └── urbanmove.pdf             enunciado original
+├── 04-enunciado/
+│   └── urbanmove.pdf             enunciado original
+└── 05-defensa/
+    └── CHULETA-DEFENSA.pdf       guía rápida para la defensa oral
 ```
 
 Las carpetas van numeradas para que el orden de lectura sea evidente en GitHub y en
@@ -58,6 +66,12 @@ cualquier explorador de archivos. Los nombres de documento se mantienen en mayú
 
 | Documento | Para qué sirve | Cuándo se lee |
 |---|---|---|
+| [RESUMEN-MEJORAS-2026-12.md](02-desarrollo/RESUMEN-MEJORAS-2026-12.md) | Resumen consolidado: OpenAPI/Swagger, Structurizr vNext, JaCoCo, `pytest-cov` (91.88%), Locust y CI | Al retomar o preparar la defensa |
+| [BITACORA-CALIDAD-CI-Y-ARQUITECTURA.md](02-desarrollo/BITACORA-CALIDAD-CI-Y-ARQUITECTURA.md) | Detalle de la PR #1 (OpenAPI, Structurizr, JaCoCo, contratos) | Al revisar cambios de calidad y CI |
+| [DEUDA-Y-RECOMENDACION-LOCALSTACK.pdf](00-gestion/DEUDA-Y-RECOMENDACION-LOCALSTACK.pdf) | Auditoría de deuda para aprobar y recomendación LocalStack vs AWS | Al priorizar tareas con el equipo |
+| [JUSTIFICACION-INFRAESTRUCTURA.md](03-operacion/JUSTIFICACION-INFRAESTRUCTURA.md) | Por qué priorizamos infraestructura y DevOps según la rúbrica | Al defender decisiones técnicas |
+| [workspace.dsl](01-arquitectura/workspace.dsl) | Código fuente C4 de Structurizr (incluye `!components` de `reservations` y `rides`) | Al actualizar la arquitectura |
+| [CHULETA-DEFENSA.pdf](05-defensa/CHULETA-DEFENSA.pdf) | Guía rápida para la defensa oral | Antes de la presentación |
 | [DEUDA-Y-ROADMAP-2026-11-24.md](00-gestion/DEUDA-Y-ROADMAP-2026-11-24.md) | Deuda técnica vigente, prioridades y PRs ejecutables | Al retomar el proyecto o planificar |
 | [PROTOTIPO-1.md](02-desarrollo/PROTOTIPO-1.md) | Qué hay implementado: servicios, eventos, Lambdas, interfaces | Antes de tocar código |
 | [BITACORA-PROTOTIPO-1.md](02-desarrollo/BITACORA-PROTOTIPO-1.md) | Qué se hizo, cuándo y con qué verificación | Al retomar el trabajo |

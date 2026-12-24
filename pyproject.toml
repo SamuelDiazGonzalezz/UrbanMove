@@ -1,0 +1,35 @@
+[project]
+name = "urbanmove-python-tooling"
+version = "0.1.0"
+description = "Tests unitarios (pytest + pytest-cov), linting (ruff) y pruebas de carga (locust) para UrbanMove."
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "boto3>=1.34",
+]
+load = [
+    "locust>=2.29",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["infra/lambdas/tests"]
+addopts = "-v --cov=infra/lambdas --cov-report=term-missing --cov-fail-under=80"
+
+[tool.coverage.run]
+omit = [
+    "infra/lambdas/build/*",
+    "infra/lambdas/tests/*",
+]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+extend-exclude = ["infra/lambdas/build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

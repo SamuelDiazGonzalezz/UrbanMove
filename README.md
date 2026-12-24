@@ -62,11 +62,36 @@ Todos los microservicios exponen también su especificación **OpenAPI 3.0** (v�
   Abre **http://localhost:8090** para explorar las vistas `SystemContext`, `Containers`, `LocalDeployment` y los diagramas de componentes extraídos automáticamente (`!components`) de `reservations` y `rides`. Fuente: [workspace.dsl](docs/01-arquitectura/workspace.dsl).
 - **Contratos de eventos (JSON Schema):** [contracts/](contracts/README.md) (`envelope.v1.json`).
 
-### ✅ Calidad, Cobertura (JaCoCo) y CI
+### ✅ Calidad, Cobertura (JaCoCo & pytest-cov) y CI
 
-- **Tests + puerta de cobertura JaCoCo:** `mvn -B -ntp clean verify` genera los informes HTML en `services/<nombre>/target/site/jacoco/index.html` y bloquea PRs si la cobertura de líneas cae por debajo de `<jacoco.line.minimum>` en [pom.xml](pom.xml) (sube progresivamente según crezcan los tests).
+- **Java — tests + puerta de cobertura JaCoCo:** `mvn -B -ntp clean verify` genera los informes HTML en `services/<nombre>/target/site/jacoco/index.html` y bloquea PRs si la cobertura de líneas cae por debajo de `<jacoco.line.minimum>` en [pom.xml](pom.xml).
+- **Python (5 Lambdas) — `uv` + `ruff` + `pytest-cov` (`--cov-fail-under=80`):**
+  ```bash
+  uv run ruff check infra/lambdas scripts/load
+  uv run pytest
+  ```
+  Cobertura actual verificada (**91.88% total**, 12/12 tests OK):
+
+  | Lambda | Cobertura |
+  |---|---:|
+  | `analytics_ingest` | **100%** |
+  | `reservation_expiration` | **100%** |
+  | `mart_builder` | **92%** |
+  | `maintenance_detection` | **89%** |
+  | `demand_relocation` | **85%** |
+  | **Total** | **91.88%** |
+
+- **Pruebas de carga (Locust):** botón **⚡ Locust** en `/dashboard/` o:
+  ```bash
+  docker compose --profile load up -d locust   # http://localhost:8089
+  ```
 - **Tests DSL / CI:** `python -m unittest discover -s scripts/tests -p "test_*.py" -v`.
-- **GitHub Actions (`.github/workflows/ci.yml`):** en cada push y Pull Request ejecuta `mvn clean verify` (sube artefacto `jacoco-coverage-reports`), valida Terraform (`fmt/validate/plan` con GitHub Secrets y fallback seguro) y valida/exporta Structurizr a Mermaid y PlantUML (`structurizr-architecture-diagrams`).
+- **GitHub Actions (`.github/workflows/ci.yml`):** usa variables centralizadas (`${{ env.* }}`), permisos mínimos (`contents: read`) y ejecuta en cada push/PR:
+  1. `test`: `mvn clean verify` (tests + puerta JaCoCo + artefacto `jacoco-coverage-reports`).
+  2. `docker-build`: matriz de build de imágenes Docker (`reservations`, `rides`, `availability`, `zones`) con caché Buildx.
+  3. `terraform`: empaquetado de Lambdas + `fmt/validate/plan` (GitHub Secrets con fallback seguro).
+  4. `structurizr`: compila `reservations` y `rides`, valida `workspace.dsl` y exporta Mermaid/PlantUML (`structurizr-architecture-diagrams`).
+  5. `lambdas`: `ruff check` + `pytest-cov` (resumen en `$GITHUB_STEP_SUMMARY` + artefacto `coverage-lambdas.xml`).
 - **Resumen detallado de estas mejoras:** [BITACORA-CALIDAD-CI-Y-ARQUITECTURA.md](docs/02-desarrollo/BITACORA-CALIDAD-CI-Y-ARQUITECTURA.md).
 
 Parar: `docker compose down` · Parar y borrar datos: `docker compose down -v`
