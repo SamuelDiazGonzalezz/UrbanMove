@@ -249,6 +249,21 @@ services:
       - ./services:/usr/services:ro
     restart: unless-stopped
 
+  # Pruebas de carga con Locust (UI en http://localhost:8089):
+  #   docker compose --profile load up -d locust
+  locust:
+    image: locustio/locust:2.32.2
+    container_name: urbanmove-locust
+    profiles: [load]
+    ports:
+      - "${LOCUST_PORT:-8089}:8089"
+    volumes:
+      - ./scripts/load:/mnt/locust:ro
+    command: -f /mnt/locust/locustfile.py --host http://gateway
+    depends_on: [gateway]
+    networks: [urbanmove-network]
+    restart: unless-stopped
+
 volumes:
   pgdata:
   localstack_data:

@@ -139,3 +139,30 @@ jobs:
           name: structurizr-architecture-diagrams
           path: build/structurizr/
           retention-days: 30
+
+  lambdas:
+    name: Test & Lint Python Lambdas (uv + pytest-cov + ruff)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Lint Lambdas & Load Script (Ruff)
+        run: uv run --no-sync ruff check infra/lambdas scripts/load || uv run ruff check infra/lambdas scripts/load
+
+      - name: Run Lambda Unit Tests with Coverage (pytest-cov)
+        run: uv run pytest --cov-report=xml:coverage-lambdas.xml
+
+      - name: Upload Python Coverage Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-coverage-lambdas
+          path: coverage-lambdas.xml
+          retention-days: 14
