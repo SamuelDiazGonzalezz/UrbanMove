@@ -82,6 +82,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Compile Critical Services for !components Scan
+        run: mvn -B -ntp compile -pl services/reservations,services/rides -am
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -94,7 +104,8 @@ jobs:
         run: |
           docker run --rm \
             -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
-            structurizr/cli:latest \
+            -v "${{ github.workspace }}/services:/usr/services:ro" \
+            structurizr/structurizr:latest \
             validate -workspace /usr/local/structurizr/workspace.dsl
 
       - name: Export C4 Diagrams (Mermaid & PlantUML)
@@ -102,13 +113,15 @@ jobs:
           mkdir -p build/structurizr/mermaid build/structurizr/plantuml
           docker run --rm \
             -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            -v "${{ github.workspace }}/services:/usr/services:ro" \
             -v "${{ github.workspace }}/build/structurizr:/out" \
-            structurizr/cli:latest \
+            structurizr/structurizr:latest \
             export -workspace /usr/local/structurizr/workspace.dsl -format mermaid -output /out/mermaid
           docker run --rm \
             -v "${{ github.workspace }}/docs/01-arquitectura:/usr/local/structurizr" \
+            -v "${{ github.workspace }}/services:/usr/services:ro" \
             -v "${{ github.workspace }}/build/structurizr:/out" \
-            structurizr/cli:latest \
+            structurizr/structurizr:latest \
             export -workspace /usr/local/structurizr/workspace.dsl -format plantuml/c4plantuml -output /out/plantuml
 
       - name: Upload Architecture Diagrams Artifact

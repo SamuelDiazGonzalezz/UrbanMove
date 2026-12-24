@@ -64,14 +64,14 @@ class WorkspaceDslAndCiTests(unittest.TestCase):
             self.assertIn(f'"{fn}"', self.dsl, f"Falta la Lambda {fn} en workspace.dsl")
 
     def test_dsl_contains_required_c4_views(self) -> None:
-        for keyword in ("systemContext", "container ", "deployment ", "styles"):
+        for keyword in ("systemContext", "container ", "deployment ", "component reservations", "component rides", "!components", "styles"):
             self.assertIn(keyword, self.dsl, f"Falta la sección '{keyword}' en workspace.dsl")
 
     def test_ci_workflow_runs_on_pr_and_includes_structurizr(self) -> None:
         ci = CI_PATH.read_text(encoding="utf-8")
         self.assertIn("pull_request:", ci)
         self.assertIn("structurizr:", ci)
-        self.assertIn("structurizr/cli", ci)
+        self.assertIn("structurizr/structurizr", ci)
         self.assertIn("upload-artifact", ci)
 
     def test_docs_contain_no_obvious_secrets(self) -> None:

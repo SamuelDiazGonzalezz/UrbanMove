@@ -26,8 +26,32 @@ workspace "UrbanMove" "Sistema distribuido de movilidad urbana (ULPGC - Computac
                 inventory = container "inventory" "Activos de movilidad (altas/adquisiciones y bajas)." "Spring Boot" "Service"
                 availability = container "availability" "Máquina de estados y disponibilidad operativa de cada vehículo." "Spring Boot" "Service"
                 telemetry = container "telemetry" "Ingesta de lecturas de batería/ubicación y detección de batería baja." "Spring Boot" "Service"
-                reservations = container "reservations" "Creación, cancelación y expiración de reservas." "Spring Boot" "Service"
-                rides = container "rides" "Inicio/fin de viaje, duración, distancia y coste preliminar." "Spring Boot" "Service"
+                reservations = container "reservations" "Creación, cancelación y expiración de reservas." "Spring Boot" "Service" {
+                    !components {
+                        classes "../../services/reservations/target/classes"
+                        strategy {
+                            technology "Spring RestController"
+                            matcher annotation "org.springframework.web.bind.annotation.RestController"
+                        }
+                        strategy {
+                            technology "Spring Service"
+                            matcher annotation "org.springframework.stereotype.Service"
+                        }
+                    }
+                }
+                rides = container "rides" "Inicio/fin de viaje, duración, distancia y coste preliminar." "Spring Boot" "Service" {
+                    !components {
+                        classes "../../services/rides/target/classes"
+                        strategy {
+                            technology "Spring RestController"
+                            matcher annotation "org.springframework.web.bind.annotation.RestController"
+                        }
+                        strategy {
+                            technology "Spring Service"
+                            matcher annotation "org.springframework.stereotype.Service"
+                        }
+                    }
+                }
                 incidents = container "incidents" "Registro y resolución de incidencias reportadas." "Spring Boot" "Service"
                 maintenance = container "maintenance" "Órdenes de mantenimiento (retirada, carga, reparación, reincorporación)." "Spring Boot" "Service"
                 relocation = container "relocation" "Órdenes de recolocación entre zonas." "Spring Boot" "Service"
@@ -190,6 +214,16 @@ workspace "UrbanMove" "Sistema distribuido de movilidad urbana (ULPGC - Computac
         }
 
         deployment urbanmove "Local" "LocalDeployment" "Vista de despliegue local con Docker Compose y LocalStack." {
+            include *
+            autoLayout
+        }
+
+        component reservations "ReservationsComponents" "Vista de componentes de reservations (extraída automáticamente del bytecode Java)." {
+            include *
+            autoLayout
+        }
+
+        component rides "RidesComponents" "Vista de componentes de rides (extraída automáticamente del bytecode Java)." {
             include *
             autoLayout
         }
