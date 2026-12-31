@@ -210,3 +210,22 @@ jobs:
           name: pytest-coverage-lambdas
           path: coverage-lambdas.xml
           retention-days: 14
+
+  compose-security:
+    name: Validate Docker Compose Network Segmentation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml syntax
+        run: docker compose config --quiet
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Run Docker Network Segmentation Tests
+        run: python -m unittest scripts/tests/test_docker_networks.py -v
