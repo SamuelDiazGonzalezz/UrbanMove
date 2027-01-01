@@ -5,10 +5,11 @@
 locals {
   lambdas = {
     "analytics-ingest" = {
-      dir     = "analytics_ingest"
-      queue   = "analytics-ingest-events"
-      timeout = 30
-      batch   = 10
+      dir         = "analytics_ingest"
+      queue       = "analytics-ingest-events"
+      timeout     = 45
+      memory_size = 512
+      batch       = 10
     }
     "reservation-expiration" = {
       dir     = "reservation_expiration"
@@ -23,10 +24,11 @@ locals {
       batch   = 5
     }
     "mart-builder" = {
-      dir     = "mart_builder"
-      queue   = "mart-builder-events"
-      timeout = 45
-      batch   = 10
+      dir         = "mart_builder"
+      queue       = "mart-builder-events"
+      timeout     = 60
+      memory_size = 512
+      batch       = 10
     }
     "demand-relocation" = {
       dir     = "demand_relocation"
@@ -124,7 +126,7 @@ resource "aws_lambda_function" "fn" {
   handler          = "lambda_function.handler"
   runtime          = "python3.11"
   timeout          = each.value.timeout
-  memory_size      = 256
+  memory_size      = try(each.value.memory_size, 256)
 
   environment {
     variables = local.lambda_env
