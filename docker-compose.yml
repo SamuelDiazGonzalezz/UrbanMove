@@ -137,7 +137,9 @@ services:
       localstack: { condition: service_healthy }
       lambda-build: { condition: service_completed_successfully }
     restart: "no"
-    networks: [app-net]
+    # edge-net permite descargar providers en terraform init (registry.terraform.io);
+    # app-net da acceso a localstack:4566. Sigue aislado de data-net, proxy-net y lambda-net.
+    networks: [edge-net, app-net]
 
   gateway:
     image: nginx:1.27-alpine

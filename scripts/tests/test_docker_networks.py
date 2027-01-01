@@ -71,8 +71,8 @@ class DockerNetworkSegmentationTests(unittest.TestCase):
     def test_postgres_is_isolated_from_edge_proxy_and_app_networks(self) -> None:
         self.assertEqual(self._service_nets("postgres"), {"data-net", "lambda-net"})
 
-    def test_terraform_only_accesses_app_network(self) -> None:
-        self.assertEqual(self._service_nets("terraform"), {"app-net"})
+    def test_terraform_only_accesses_edge_and_app_networks(self) -> None:
+        self.assertEqual(self._service_nets("terraform"), {"edge-net", "app-net"})
 
     def test_keycloak_bridges_only_app_and_data_networks(self) -> None:
         self.assertEqual(self._service_nets("keycloak"), {"app-net", "data-net"})

@@ -22,7 +22,7 @@ Se divide `urbanmove-network` en 5 redes Docker según el tráfico real de cada 
 
 | Red Docker | Nombre real | `internal` | Equivalente AWS | Servicios conectados |
 |---|---|---|---|---|
-| `edge-net` | `urbanmove-edge-net` | `false` | Subred pública / DMZ | `gateway`, `locust` |
+| `edge-net` | `urbanmove-edge-net` | `false` | Subred pública / DMZ | `gateway`, `locust`, `terraform` (solo bootstrap `terraform init`) |
 | `proxy-net` | `urbanmove-proxy-net` | **`true`** | Red interna ALB → servicios | `gateway`, 13 microservicios |
 | `app-net` | `urbanmove-app-net` | **`true`** | Subred privada de aplicación | 13 microservicios, `keycloak`, `localstack`, `terraform` |
 | `data-net` | `urbanmove-data-net` | **`true`** | Subred privada aislada de datos | `postgres`, 13 microservicios, `keycloak` |

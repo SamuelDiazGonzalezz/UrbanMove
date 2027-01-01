@@ -5,17 +5,33 @@ analytics_db.fact_event y reconstruye los siete data marts en un build nuevo (ap
 build_id; las vistas *_current leen el último). Publica MartBuildCompleted como mucho cada
 PUBLISH_EVERY_SECONDS para que demand-relocation evalúe la regla de recolocación.
 """
+import io
 import json
 import os
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import boto3
 import pg8000.native
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 EVENTS = boto3.client("events")
+S3 = boto3.client("s3")
+BUCKET = os.environ.get("S3_DATALAKE_BUCKET", "urbanmove-data-lake")
+EXPORT_CURATED = os.environ.get("EXPORT_CURATED_PARQUET", "true").lower() == "true"
 BUS = os.environ.get("EVENT_BUS_NAME", "urbanmove-bus")
+MART_NAMES = (
+    "mart_flota",
+    "mart_reservas",
+    "mart_viajes",
+    "mart_demanda",
+    "mart_mantenimiento",
+    "mart_operaciones",
+    "mart_usuarios",
+)
 MIN_AVAILABLE = int(os.environ.get("DEMAND_MIN_AVAILABLE", "3"))
 MIN_EVENTS = int(os.environ.get("DEMAND_MIN_EVENTS", "4"))
 COOLDOWN_MINUTES = int(os.environ.get("DEMAND_COOLDOWN_MINUTES", "10"))
@@ -241,13 +257,57 @@ def publish_if_due(con, build_id, facts):
     return True
 
 
+def _normalize_cell(value):
+    if value is None:
+        return None
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return value
+
+
+def rows_to_parquet_bytes(columns, rows):
+    col_names = [col["name"] for col in (columns or [])]
+    if not rows:
+        schema = pa.schema([(name, pa.string()) for name in col_names])
+        table = pa.table({name: pa.array([], type=pa.string()) for name in col_names}, schema=schema)
+    else:
+        records = [
+            {col_names[idx]: _normalize_cell(val) for idx, val in enumerate(row)}
+            for row in rows
+        ]
+        table = pa.Table.from_pylist(records)
+    buf = io.BytesIO()
+    pq.write_table(table, buf, compression="snappy")
+    return buf.getvalue()
+
+
+def export_curated_parquet(con, build_id, now=None):
+    if not EXPORT_CURATED:
+        return 0
+    ts = now or datetime.now(timezone.utc)
+    exported = 0
+    for mart_name in MART_NAMES:
+        rows = con.run(f"SELECT * FROM {mart_name} WHERE build_id = CAST(:b AS uuid)", b=build_id)
+        columns = getattr(con, "columns", None) or [{"name": f"col_{i}"} for i in range(len(rows[0]) if rows else 0)]
+        body = rows_to_parquet_bytes(columns, rows)
+        key = f"curated/mart={mart_name}/year={ts:%Y}/month={ts:%m}/day={ts:%d}/build_id={build_id}/snapshot.parquet"
+        S3.put_object(Bucket=BUCKET, Key=key, Body=body, ContentType="application/vnd.apache.parquet")
+        exported += 1
+    return exported
+
+
 def handler(event, context):
     con = connect()
     try:
         loaded = load_facts(con, event.get("Records", []))
         build_id, facts = build(con)
+        exported = export_curated_parquet(con, build_id)
         published = publish_if_due(con, build_id, facts)
-        print(f"Build {build_id}: {loaded} hechos nuevos, {facts} en total, publicado={published}")
+        print(f"Build {build_id}: {loaded} hechos nuevos, {facts} en total, {exported} marts Parquet, publicado={published}")
     finally:
         con.close()
     return {"statusCode": 200}
